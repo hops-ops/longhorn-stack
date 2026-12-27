@@ -3,8 +3,8 @@
 # Compute status + observed slices from composed resources.
 #
 # Capture both:
-#   - ready  → status UX + Usage gates only
-#   - exists → sticky render gates for dependents (never use ready for that)
+#   - ready  → status UX
+#   - exists → sticky Usage gates so deletion order survives unready resources
 #
 # Helm sticky signal: atProvider.revision > 0 (installed at least once).
 #
@@ -26,7 +26,8 @@
 {{- $helmVersion := $helmAt.version | default $state.chartVersion }}
 
 {{- $checkReady := dict }}
-{{- range $key := list "nodepool" "nodeoverlay" "node-prep" "storageclass-v2" "storageclass-linked-clone" "volumesnapshotclass" }}
+{{- $checkExists := dict }}
+{{- range $key := list "namespace" "nodepool" "nodeoverlay" "node-prep" "storageclass-v2" "storageclass-linked-clone" "volumesnapshotclass" "deleting-confirmation" }}
   {{- $entry := get $observed $key | default dict }}
   {{- $resource := $entry.resource | default dict }}
   {{- $status := $resource.status | default dict }}
@@ -37,6 +38,7 @@
     {{- end }}
   {{- end }}
   {{- $checkReady = set $checkReady $key $ready }}
+  {{- $checkExists = set $checkExists $key (hasKey $resource "kind") }}
 {{- end }}
 
 {{- $state = set $state "observed" (dict
@@ -46,16 +48,31 @@
     "revision" $helmRevision
     "version" $helmVersion
   )
-  "nodePool" (dict "ready" (get $checkReady "nodepool"))
+  "namespace" (dict
+    "ready" (get $checkReady "namespace")
+    "exists" (get $checkExists "namespace")
+  )
+  "nodePool" (dict
+    "ready" (get $checkReady "nodepool")
+    "exists" (get $checkExists "nodepool")
+  )
   "nodeOverlay" (dict "ready" (get $checkReady "nodeoverlay"))
-  "nodePrep" (dict "ready" (get $checkReady "node-prep"))
+  "nodePrep" (dict
+    "ready" (get $checkReady "node-prep")
+    "exists" (get $checkExists "node-prep")
+  )
   "storageClass" (dict "ready" (get $checkReady "storageclass-v2"))
   "linkedCloneStorageClass" (dict "ready" (get $checkReady "storageclass-linked-clone"))
   "snapshotClass" (dict "ready" (get $checkReady "volumesnapshotclass"))
+  "deletingConfirmation" (dict
+    "ready" (get $checkReady "deleting-confirmation")
+    "exists" (get $checkExists "deleting-confirmation")
+  )
 ) }}
 
 {{- $ready := and
   $helmReady
+  $state.observed.deletingConfirmation.ready
   $state.observed.storageClass.ready
   $state.observed.linkedCloneStorageClass.ready
   $state.observed.snapshotClass.ready

@@ -1,0 +1,29 @@
+# code: language=yaml
+#
+# Longhorn refuses Helm uninstall unless deleting-confirmation-flag is true.
+# Keep this Setting until the release is gone so the uninstall Job can finish
+# and the longhorn-system namespace can leave Terminating.
+#
+
+---
+apiVersion: kubernetes.m.crossplane.io/v1alpha1
+kind: Object
+metadata:
+  name: {{ $state.name }}-deleting-confirmation
+  annotations:
+    {{ setResourceNameAnnotation "deleting-confirmation" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  managementPolicies: {{ $state.managementPolicies | toJson }}
+  forProvider:
+    manifest:
+      apiVersion: longhorn.io/v1beta2
+      kind: Setting
+      metadata:
+        name: deleting-confirmation-flag
+        namespace: {{ $state.namespace }}
+        labels: {{ $state.labels | toJson }}
+      value: "true"
+  providerConfigRef:
+    name: {{ $state.kubernetesProviderConfigRef.name }}
+    kind: {{ $state.kubernetesProviderConfigRef.kind }}

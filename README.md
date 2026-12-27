@@ -15,6 +15,7 @@ on NVMe-backed Karpenter nodes and composes the storage classes that
 | Karpenter `NodeOverlay` | NodePool + `nodeOverlay.enabled` | Advertises `hugepages-2Mi: 2Gi` to Karpenter |
 | Node-prep DaemonSet | NodePool + `nodePrep.enabled` | Kernel modules, hugepages, V2 block-disk registration |
 | Longhorn Helm release | Always | Chart `1.13.1` from `https://charts.longhorn.io` with `v2DataEngine: true` |
+| Setting `deleting-confirmation-flag` | Always | Allows Longhorn Helm uninstall and namespace cleanup |
 | StorageClass `longhorn-v2` | Always | `driver.longhorn.io`, `dataEngine: v2` |
 | StorageClass `longhorn-v2-linked-clone` | Always | `cloneMode: linked-clone` for zero-copy PVC clones |
 | VolumeSnapshotClass `longhorn-snap` | Always | `driver.longhorn.io`, `type: snap` |

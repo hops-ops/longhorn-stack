@@ -1,10 +1,39 @@
 # code: language=yaml
 #
-# Deletion ordering: uninstall Longhorn and node-prep before the NodePool
-# so storage pods are gone before Karpenter drains NVMe nodes.
+# Deletion ordering:
+#   1. Keep deleting-confirmation-flag until the Helm release is gone
+#   2. Uninstall Longhorn and node-prep before the NodePool
+#   3. Delete the namespace only after Helm, node-prep, and the confirmation
+#      Setting are gone, so Longhorn finalizers can clear first
+#
+# Gate on exists, not ready: resources become unready as soon as deletion
+# starts, and dropping the Usage at that point would remove the ordering.
 #
 
-{{- if and $state.nodePool.enabled $state.observed.nodePool.ready $state.observed.longhorn.ready }}
+{{- if and $state.observed.deletingConfirmation.exists $state.observed.longhorn.exists }}
+---
+apiVersion: protection.crossplane.io/v1beta1
+kind: Usage
+metadata:
+  name: {{ $state.name }}-delete-longhorn-before-confirmation
+  annotations:
+    {{ setResourceNameAnnotation "usage-longhorn-before-confirmation" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  replayDeletion: true
+  of:
+    apiVersion: kubernetes.m.crossplane.io/v1alpha1
+    kind: Object
+    resourceRef:
+      name: {{ $state.name }}-deleting-confirmation
+  by:
+    apiVersion: helm.m.crossplane.io/v1beta1
+    kind: Release
+    resourceRef:
+      name: {{ $state.releaseName }}
+{{- end }}
+
+{{- if and $state.nodePool.enabled $state.observed.nodePool.exists $state.observed.longhorn.exists }}
 ---
 apiVersion: protection.crossplane.io/v1beta1
 kind: Usage
@@ -27,7 +56,7 @@ spec:
       name: {{ $state.releaseName }}
 {{- end }}
 
-{{- if and $state.nodePrep.enabled $state.observed.nodePool.ready $state.observed.nodePrep.ready }}
+{{- if and $state.nodePrep.enabled $state.observed.nodePool.exists $state.observed.nodePrep.exists }}
 ---
 apiVersion: protection.crossplane.io/v1beta1
 kind: Usage
@@ -48,4 +77,73 @@ spec:
     kind: Object
     resourceRef:
       name: {{ $state.name }}-node-prep
+{{- end }}
+
+{{- if and $state.observed.namespace.exists $state.observed.longhorn.exists }}
+---
+apiVersion: protection.crossplane.io/v1beta1
+kind: Usage
+metadata:
+  name: {{ $state.name }}-delete-longhorn-before-namespace
+  annotations:
+    {{ setResourceNameAnnotation "usage-longhorn-before-namespace" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  replayDeletion: true
+  of:
+    apiVersion: kubernetes.m.crossplane.io/v1alpha1
+    kind: Object
+    resourceRef:
+      name: {{ $state.name }}-namespace
+  by:
+    apiVersion: helm.m.crossplane.io/v1beta1
+    kind: Release
+    resourceRef:
+      name: {{ $state.releaseName }}
+{{- end }}
+
+{{- if and $state.nodePrep.enabled $state.observed.namespace.exists $state.observed.nodePrep.exists }}
+---
+apiVersion: protection.crossplane.io/v1beta1
+kind: Usage
+metadata:
+  name: {{ $state.name }}-delete-node-prep-before-namespace
+  annotations:
+    {{ setResourceNameAnnotation "usage-node-prep-before-namespace" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  replayDeletion: true
+  of:
+    apiVersion: kubernetes.m.crossplane.io/v1alpha1
+    kind: Object
+    resourceRef:
+      name: {{ $state.name }}-namespace
+  by:
+    apiVersion: kubernetes.m.crossplane.io/v1alpha1
+    kind: Object
+    resourceRef:
+      name: {{ $state.name }}-node-prep
+{{- end }}
+
+{{- if and $state.observed.namespace.exists $state.observed.deletingConfirmation.exists }}
+---
+apiVersion: protection.crossplane.io/v1beta1
+kind: Usage
+metadata:
+  name: {{ $state.name }}-delete-confirmation-before-namespace
+  annotations:
+    {{ setResourceNameAnnotation "usage-confirmation-before-namespace" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  replayDeletion: true
+  of:
+    apiVersion: kubernetes.m.crossplane.io/v1alpha1
+    kind: Object
+    resourceRef:
+      name: {{ $state.name }}-namespace
+  by:
+    apiVersion: kubernetes.m.crossplane.io/v1alpha1
+    kind: Object
+    resourceRef:
+      name: {{ $state.name }}-deleting-confirmation
 {{- end }}
