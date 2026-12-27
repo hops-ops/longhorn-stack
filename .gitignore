@@ -13,4 +13,3 @@ _output/
 tests/**/secrets/
 tests/**/env/
 apis/**/configuration.yaml
-tests/**/model/
