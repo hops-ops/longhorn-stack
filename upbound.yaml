@@ -1,0 +1,32 @@
+apiVersion: meta.dev.upbound.io/v2alpha1
+kind: Project
+metadata:
+  name: longhorn-stack
+spec:
+  dependsOn:
+  - apiVersion: pkg.crossplane.io/v1
+    kind: Function
+    package: xpkg.crossplane.io/crossplane-contrib/function-auto-ready
+    version: '^v0'
+  - apiVersion: pkg.crossplane.io/v1
+    kind: Provider
+    package: xpkg.crossplane.io/crossplane-contrib/provider-helm
+    version: '^v1'
+  - apiVersion: pkg.crossplane.io/v1
+    kind: Provider
+    package: xpkg.crossplane.io/crossplane-contrib/provider-kubernetes
+    version: '^v1'
+  description: |
+    Installs Longhorn v1.13+ with the V2 SPDK data engine on NVMe Karpenter
+    nodes and composes V2 StorageClasses, a linked-clone StorageClass, and a
+    VolumeSnapshotClass for copy-on-write Postgres branching.
+  license: Apache-2.0
+  maintainer: Patrick Lee Scott <pat@patscott.io>
+  readme: |
+    # longhorn-stack
+
+    LonghornStack (hops.ops.com.ai) deploys Longhorn V2 SPDK storage on
+    NVMe-backed Karpenter nodes. CSI snapshot CRDs come from
+    volume-snapshot-stack; this chart does not install them.
+  repository: ghcr.io/hops-ops/longhorn-stack
+  source: github.com/hops-ops/longhorn-stack

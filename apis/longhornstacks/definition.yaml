@@ -1,0 +1,323 @@
+apiVersion: apiextensions.crossplane.io/v2
+kind: CompositeResourceDefinition
+metadata:
+  name: longhornstacks.hops.ops.com.ai
+spec:
+  group: hops.ops.com.ai
+  names:
+    kind: LonghornStack
+    plural: longhornstacks
+  scope: Namespaced
+  defaultCompositeDeletePolicy: Foreground
+  versions:
+  - name: v1alpha1
+    referenceable: true
+    served: true
+    schema:
+      openAPIV3Schema:
+        description: |
+          LonghornStack installs Longhorn with the V2 SPDK data engine and
+          composes V2 StorageClasses, a linked-clone StorageClass for
+          copy-on-write PVC clones, and a VolumeSnapshotClass. Optional
+          Karpenter NodePool, NodeOverlay, and node-prep resources target
+          AL2023 NVMe instance-store nodes from aws-eks-cluster.
+        type: object
+        properties:
+          spec:
+            description: LonghornStackSpec defines the desired state of LonghornStack.
+            type: object
+            properties:
+              clusterName:
+                description: Name of the target cluster. Used as the default for helmProviderConfigRef.name and kubernetesProviderConfigRef.name.
+                type: string
+              namespace:
+                description: Namespace for the Longhorn Helm release. Defaults to longhorn-system.
+                type: string
+              releaseName:
+                description: Helm release name. Defaults to longhorn.
+                type: string
+              chartVersion:
+                description: Longhorn Helm chart version. Defaults to 1.13.1.
+                type: string
+                minLength: 1
+              managementPolicies:
+                description: Management policies for all composed resources. Defaults to ["*"].
+                type: array
+                items:
+                  type: string
+                default:
+                - "*"
+              labels:
+                description: Custom labels applied to all managed resources.
+                type: object
+                additionalProperties:
+                  type: string
+                x-kubernetes-preserve-unknown-fields: true
+              helmProviderConfigRef:
+                description: Reference to the Helm ProviderConfig. Defaults to clusterName.
+                type: object
+                properties:
+                  name:
+                    description: Name of the Helm ProviderConfig.
+                    type: string
+                  kind:
+                    description: Kind of the ProviderConfig. Defaults to ProviderConfig.
+                    type: string
+                    enum:
+                    - ProviderConfig
+                    - ClusterProviderConfig
+              kubernetesProviderConfigRef:
+                description: Reference to the Kubernetes ProviderConfig used to apply NodePool, StorageClass, and related objects. Defaults to clusterName.
+                type: object
+                properties:
+                  name:
+                    description: Name of the Kubernetes ProviderConfig.
+                    type: string
+                  kind:
+                    description: Kind of the ProviderConfig. Defaults to ProviderConfig.
+                    type: string
+                    enum:
+                    - ProviderConfig
+                    - ClusterProviderConfig
+              values:
+                description: Longhorn Helm values merged with the stack defaults.
+                type: object
+                x-kubernetes-preserve-unknown-fields: true
+              overrideAllValues:
+                description: Longhorn Helm values that replace all defaults.
+                type: object
+                x-kubernetes-preserve-unknown-fields: true
+              storage:
+                description: StorageClass and VolumeSnapshotClass settings for Longhorn V2.
+                type: object
+                properties:
+                  replicaCount:
+                    description: Default numberOfReplicas on composed StorageClasses. Defaults to 3.
+                    type: integer
+                    minimum: 1
+                    default: 3
+                  storageClassName:
+                    description: Name of the default V2 StorageClass. Defaults to longhorn-v2.
+                    type: string
+                  linkedCloneStorageClassName:
+                    description: Name of the V2 linked-clone StorageClass used for copy-on-write PVC clones. Defaults to longhorn-v2-linked-clone.
+                    type: string
+                  volumeSnapshotClassName:
+                    description: Name of the Longhorn VolumeSnapshotClass. Defaults to longhorn-snap.
+                    type: string
+                  diskSelector:
+                    description: Longhorn disk tag required by composed StorageClasses. Defaults to nvme.
+                    type: string
+                  fsType:
+                    description: Filesystem type for composed StorageClasses. Defaults to ext4.
+                    type: string
+                  reclaimPolicy:
+                    type: string
+                    enum:
+                    - Delete
+                    - Retain
+                    default: Delete
+                  volumeBindingMode:
+                    type: string
+                    enum:
+                    - Immediate
+                    - WaitForFirstConsumer
+                    default: WaitForFirstConsumer
+                  allowVolumeExpansion:
+                    type: boolean
+                    default: true
+                  staleReplicaTimeout:
+                    description: staleReplicaTimeout StorageClass parameter in minutes. Defaults to 30.
+                    type: integer
+                    default: 30
+              nodePool:
+                description: |
+                  Dedicated Karpenter NodePool for Longhorn V2 storage nodes.
+                  Enabled by default. Targets the hops-storage-nvme EC2NodeClass
+                  from aws-eks-cluster and pins amd64 NVMe instance-store families.
+                type: object
+                properties:
+                  enabled:
+                    description: Compose the storage NodePool. Defaults to true.
+                    type: boolean
+                    default: true
+                  name:
+                    description: NodePool name. Defaults to hops-storage.
+                    type: string
+                  nodeClassName:
+                    description: EC2NodeClass name. Defaults to hops-storage-nvme.
+                    type: string
+                  nodeClassGroup:
+                    description: nodeClassRef group. Defaults to karpenter.k8s.aws.
+                    type: string
+                  nodeClassKind:
+                    description: nodeClassRef kind. Defaults to EC2NodeClass.
+                    type: string
+                  architecture:
+                    description: Node architecture. Defaults to amd64. arm64 is unsupported for Longhorn v1.13 SPDK multi-core NVMe.
+                    type: string
+                    enum:
+                    - amd64
+                    default: amd64
+                  capacityTypes:
+                    description: Karpenter capacity types. Defaults to ["on-demand"].
+                    type: array
+                    items:
+                      type: string
+                  instanceFamilies:
+                    description: NVMe instance-store families. Defaults to i4i, i3en, c6id, m6id.
+                    type: array
+                    items:
+                      type: string
+                  minCPU:
+                    description: Minimum instance vCPU count. Defaults to 4 so SPDK can reserve a dedicated core.
+                    type: integer
+                    default: 4
+                  limits:
+                    description: NodePool resource limits.
+                    type: object
+                    properties:
+                      cpu:
+                        type: string
+                      memory:
+                        type: string
+                  disruption:
+                    description: Karpenter disruption policy.
+                    type: object
+                    properties:
+                      consolidationPolicy:
+                        type: string
+                        enum:
+                        - WhenEmpty
+                        - WhenEmptyOrUnderutilized
+                      consolidateAfter:
+                        type: string
+                  taint:
+                    description: Taint applied to storage nodes. Longhorn components tolerate this taint.
+                    type: object
+                    properties:
+                      key:
+                        type: string
+                      value:
+                        type: string
+                      effect:
+                        type: string
+                        enum:
+                        - NoSchedule
+                        - PreferNoSchedule
+                        - NoExecute
+                  labels:
+                    description: Extra labels applied to storage nodes.
+                    type: object
+                    additionalProperties:
+                      type: string
+                    x-kubernetes-preserve-unknown-fields: true
+                  requirements:
+                    description: Complete replacement for the default Karpenter requirements.
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        key:
+                          type: string
+                        operator:
+                          type: string
+                          enum:
+                          - In
+                          - NotIn
+                          - Exists
+                          - DoesNotExist
+                          - Gt
+                          - Lt
+                          - Gte
+                          - Lte
+                        values:
+                          type: array
+                          items:
+                            type: string
+                      required:
+                      - key
+                      - operator
+              nodeOverlay:
+                description: |
+                  Karpenter NodeOverlay that advertises hugepages-2Mi so V2
+                  instance-manager pods can trigger scale-from-zero. Requires
+                  the Karpenter NodeOverlay feature gate.
+                type: object
+                properties:
+                  enabled:
+                    description: Compose the NodeOverlay. Defaults to true when the NodePool is enabled.
+                    type: boolean
+                    default: true
+                  hugepages2Mi:
+                    description: Simulated hugepages-2Mi capacity. Defaults to 2Gi.
+                    type: string
+              nodePrep:
+                description: |
+                  Privileged DaemonSet that loads V2 kernel modules, confirms
+                  hugepages, and registers instance-store NVMe devices as
+                  Longhorn V2 block disks.
+                type: object
+                properties:
+                  enabled:
+                    description: Compose the node-prep DaemonSet. Defaults to true when the NodePool is enabled.
+                    type: boolean
+                    default: true
+                  hugepages:
+                    type: object
+                    properties:
+                      count:
+                        description: Number of 2MiB hugepages expected on each node. Defaults to 1024 (2GiB).
+                        type: integer
+                        default: 1024
+                  image:
+                    description: Node-prep container image. Must include kubectl and lsblk. Defaults to alpine/k8s:1.32.2.
+                    type: string
+            required:
+            - clusterName
+          status:
+            description: LonghornStackStatus defines the observed state.
+            type: object
+            properties:
+              ready:
+                description: True when Longhorn and the composed storage classes are Ready.
+                type: boolean
+              storageClassName:
+                description: Name of the default V2 StorageClass.
+                type: string
+              linkedCloneStorageClassName:
+                description: Name of the V2 linked-clone StorageClass.
+                type: string
+              volumeSnapshotClassName:
+                description: Name of the Longhorn VolumeSnapshotClass.
+                type: string
+              namespace:
+                description: Namespace of the Longhorn Helm release.
+                type: string
+              releaseName:
+                description: Helm release name.
+                type: string
+              chartVersion:
+                description: Deployed Longhorn Helm chart version.
+                type: string
+              nodePoolName:
+                description: Karpenter NodePool name when composed.
+                type: string
+              nodeClassName:
+                description: EC2NodeClass name targeted by the NodePool.
+                type: string
+              diskSelector:
+                description: Disk tag required by the composed StorageClasses.
+                type: string
+              longhorn:
+                description: Observed Longhorn Helm release.
+                type: object
+                properties:
+                  ready:
+                    type: boolean
+                  namespace:
+                    type: string
+                  releaseName:
+                    type: string
+        required:
+        - spec

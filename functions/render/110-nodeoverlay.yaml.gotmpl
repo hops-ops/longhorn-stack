@@ -1,0 +1,38 @@
+# code: language=yaml
+#
+# Karpenter NodeOverlay advertising hugepages-2Mi.
+# NodeOverlay only affects scheduling simulation; userData / node-prep must
+# allocate the real pages. Requires Karpenter featureGates.nodeOverlay=true.
+#
+
+{{- if $state.nodeOverlay.enabled }}
+---
+apiVersion: kubernetes.m.crossplane.io/v1alpha1
+kind: Object
+metadata:
+  name: {{ $state.name }}-nodeoverlay
+  annotations:
+    {{ setResourceNameAnnotation "nodeoverlay" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  managementPolicies: {{ $state.managementPolicies | toJson }}
+  forProvider:
+    manifest:
+      apiVersion: karpenter.sh/v1alpha1
+      kind: NodeOverlay
+      metadata:
+        name: {{ printf "%s-hugepages" $state.nodePool.name }}
+        labels: {{ $state.labels | toJson }}
+      spec:
+        weight: 10
+        requirements:
+        - key: karpenter.sh/nodepool
+          operator: In
+          values:
+          - {{ $state.nodePool.name }}
+        capacity:
+          hugepages-2Mi: {{ $state.nodeOverlay.hugepages2Mi | quote }}
+  providerConfigRef:
+    name: {{ $state.kubernetesProviderConfigRef.name }}
+    kind: {{ $state.kubernetesProviderConfigRef.kind }}
+{{- end }}

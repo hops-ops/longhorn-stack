@@ -1,0 +1,237 @@
+# code: language=yaml
+#
+# Node-prep DaemonSet for Longhorn V2 prerequisites on AL2023 NVMe nodes.
+#
+# Per node:
+#   1. Confirm / allocate 2Mi hugepages
+#   2. Load nvme_tcp, vfio_pci, uio_pci_generic
+#   3. Confirm iscsiadm is present
+#   4. Register instance-store NVMe devices as Longhorn V2 block disks
+#
+
+{{- if $state.nodePrep.enabled }}
+---
+apiVersion: kubernetes.m.crossplane.io/v1alpha1
+kind: Object
+metadata:
+  name: {{ $state.name }}-node-prep-sa
+  annotations:
+    {{ setResourceNameAnnotation "node-prep-sa" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  managementPolicies: {{ $state.managementPolicies | toJson }}
+  forProvider:
+    manifest:
+      apiVersion: v1
+      kind: ServiceAccount
+      metadata:
+        name: {{ printf "%s-node-prep" $state.name }}
+        namespace: {{ $state.namespace }}
+        labels: {{ $state.labels | toJson }}
+  providerConfigRef:
+    name: {{ $state.kubernetesProviderConfigRef.name }}
+    kind: {{ $state.kubernetesProviderConfigRef.kind }}
+---
+apiVersion: kubernetes.m.crossplane.io/v1alpha1
+kind: Object
+metadata:
+  name: {{ $state.name }}-node-prep-clusterrole
+  annotations:
+    {{ setResourceNameAnnotation "node-prep-clusterrole" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  managementPolicies: {{ $state.managementPolicies | toJson }}
+  forProvider:
+    manifest:
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: ClusterRole
+      metadata:
+        name: {{ printf "%s-node-prep" $state.name }}
+        labels: {{ $state.labels | toJson }}
+      rules:
+      - apiGroups: [""]
+        resources: ["nodes"]
+        verbs: ["get", "patch", "update"]
+  providerConfigRef:
+    name: {{ $state.kubernetesProviderConfigRef.name }}
+    kind: {{ $state.kubernetesProviderConfigRef.kind }}
+---
+apiVersion: kubernetes.m.crossplane.io/v1alpha1
+kind: Object
+metadata:
+  name: {{ $state.name }}-node-prep-clusterrolebinding
+  annotations:
+    {{ setResourceNameAnnotation "node-prep-clusterrolebinding" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  managementPolicies: {{ $state.managementPolicies | toJson }}
+  forProvider:
+    manifest:
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: ClusterRoleBinding
+      metadata:
+        name: {{ printf "%s-node-prep" $state.name }}
+        labels: {{ $state.labels | toJson }}
+      roleRef:
+        apiGroup: rbac.authorization.k8s.io
+        kind: ClusterRole
+        name: {{ printf "%s-node-prep" $state.name }}
+      subjects:
+      - kind: ServiceAccount
+        name: {{ printf "%s-node-prep" $state.name }}
+        namespace: {{ $state.namespace }}
+  providerConfigRef:
+    name: {{ $state.kubernetesProviderConfigRef.name }}
+    kind: {{ $state.kubernetesProviderConfigRef.kind }}
+---
+apiVersion: kubernetes.m.crossplane.io/v1alpha1
+kind: Object
+metadata:
+  name: {{ $state.name }}-node-prep
+  annotations:
+    {{ setResourceNameAnnotation "node-prep" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  managementPolicies: {{ $state.managementPolicies | toJson }}
+  forProvider:
+    manifest:
+      apiVersion: apps/v1
+      kind: DaemonSet
+      metadata:
+        name: {{ printf "%s-node-prep" $state.name }}
+        namespace: {{ $state.namespace }}
+        labels:
+          {{- range $k, $v := $state.labels }}
+          {{ $k }}: {{ $v | quote }}
+          {{- end }}
+          app: {{ printf "%s-node-prep" $state.name }}
+      spec:
+        selector:
+          matchLabels:
+            app: {{ printf "%s-node-prep" $state.name }}
+        template:
+          metadata:
+            labels:
+              app: {{ printf "%s-node-prep" $state.name }}
+          spec:
+            serviceAccountName: {{ printf "%s-node-prep" $state.name }}
+            hostPID: true
+            hostNetwork: true
+            nodeSelector:
+              {{- range $k, $v := $state.nodePool.nodeSelector }}
+              {{ $k }}: {{ $v | quote }}
+              {{- end }}
+            tolerations:
+            {{- range $state.nodePool.tolerations }}
+            - key: {{ .key }}
+              operator: {{ .operator }}
+              value: {{ .value | quote }}
+              effect: {{ .effect }}
+            {{- end }}
+            initContainers:
+            - name: prep
+              image: {{ $state.nodePrep.image | quote }}
+              securityContext:
+                privileged: true
+              env:
+              - name: NODE_NAME
+                valueFrom:
+                  fieldRef:
+                    fieldPath: spec.nodeName
+              - name: DISK_TAG
+                value: {{ $state.storage.diskSelector | quote }}
+              - name: HUGEPAGES
+                value: {{ $state.nodePrep.hugepages.count | quote }}
+              command:
+              - /bin/bash
+              - -c
+              - |
+                set -euo pipefail
+
+                echo "Setting hugepages to ${HUGEPAGES}"
+                if [ -w /sys/kernel/mm/hugepages/hugepages-2048kB/nr_hugepages ]; then
+                  echo "${HUGEPAGES}" > /sys/kernel/mm/hugepages/hugepages-2048kB/nr_hugepages
+                elif [ -w /proc/sys/vm/nr_hugepages ]; then
+                  echo "${HUGEPAGES}" > /proc/sys/vm/nr_hugepages
+                else
+                  echo "WARN: hugepage sysfs is not writable"
+                fi
+
+                for mod in nvme_tcp vfio_pci uio_pci_generic; do
+                  if lsmod 2>/dev/null | grep -q "^${mod}"; then
+                    echo "${mod} already loaded"
+                  else
+                    echo "Loading ${mod}"
+                    modprobe "${mod}" 2>/dev/null \
+                      || nsenter -t 1 -m modprobe "${mod}" 2>/dev/null \
+                      || echo "WARN: could not load ${mod}"
+                  fi
+                done
+
+                if command -v iscsiadm >/dev/null 2>&1 || nsenter -t 1 -m bash -lc 'command -v iscsiadm' >/dev/null 2>&1; then
+                  echo "iscsiadm present"
+                else
+                  echo "WARN: iscsiadm missing; install iscsi-initiator-utils on the node"
+                fi
+
+                mapfile -t DEVICES < <(lsblk -dno NAME,TYPE,MODEL 2>/dev/null \
+                  | awk '$2=="disk" && /Amazon EC2 NVMe Instance Storage/ {print "/dev/"$1}')
+                if [ "${#DEVICES[@]}" -eq 0 ]; then
+                  echo "WARN: no instance-store NVMe device on ${NODE_NAME}"
+                else
+                  disks="["
+                  idx=0
+                  for device in "${DEVICES[@]}"; do
+                    if [ "${idx}" -gt 0 ]; then
+                      disks="${disks},"
+                    fi
+                    disks="${disks}{\"path\":\"${device}\",\"diskType\":\"block\",\"name\":\"nvme-${idx}\",\"tags\":[\"${DISK_TAG}\"],\"allowScheduling\":true,\"storageReserved\":0}"
+                    idx=$((idx+1))
+                  done
+                  disks="${disks}]"
+                  echo "Registering Longhorn V2 disks for ${NODE_NAME}: ${disks}"
+                  kubectl label node "${NODE_NAME}" \
+                    node.longhorn.io/create-default-disk=config --overwrite
+                  kubectl annotate node "${NODE_NAME}" \
+                    "node.longhorn.io/default-disks-config=${disks}" --overwrite
+                fi
+
+                echo "node-prep complete"
+              volumeMounts:
+              - name: dev
+                mountPath: /dev
+              - name: sys
+                mountPath: /sys
+              - name: host-modules
+                mountPath: /lib/modules
+                readOnly: true
+            containers:
+            - name: pause
+              image: {{ $state.nodePrep.image | quote }}
+              command:
+              - /bin/bash
+              - -c
+              - |
+                trap 'exit 0' TERM
+                while true; do sleep 3600 & wait $!; done
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 16Mi
+                limits:
+                  cpu: 50m
+                  memory: 32Mi
+            volumes:
+            - name: dev
+              hostPath:
+                path: /dev
+            - name: sys
+              hostPath:
+                path: /sys
+            - name: host-modules
+              hostPath:
+                path: /lib/modules
+  providerConfigRef:
+    name: {{ $state.kubernetesProviderConfigRef.name }}
+    kind: {{ $state.kubernetesProviderConfigRef.kind }}
+{{- end }}

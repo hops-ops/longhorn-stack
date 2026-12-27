@@ -1,0 +1,83 @@
+name: on-pr
+
+on:
+  pull_request:
+    branches:
+      - main
+    types:
+      - labeled
+      - opened
+      - reopened
+      - synchronize
+    paths:
+      - 'renovate.json'
+      - '.github/workflows/**'
+      - '.gitops/**'
+      - 'apis/**'
+      - 'examples/**'
+      - 'tests/**'
+      - 'functions/**'
+      - 'upbound.yaml'
+
+permissions:
+  packages: write
+  contents: write
+  issues: write
+  pull-requests: write
+  id-token: write
+
+jobs:
+  validate:
+    uses: hops-ops/workflows-crossplane/.github/workflows/validate.yaml@v3.2.0
+    with:
+      examples: |
+        [
+          { "example": "examples/longhornstacks/minimal.yaml" },
+          { "example": "examples/longhornstacks/standard.yaml" },
+          { "example": "examples/longhornstacks/no-nodepool.yaml" }
+        ]
+      api_path: apis/longhornstacks
+      error_on_missing_schemas: true
+
+  test:
+    uses: hops-ops/workflows-crossplane/.github/workflows/test.yaml@v3.2.0
+
+  e2e:
+    uses: hops-ops/workflows-crossplane/.github/workflows/e2e.yaml@v3.2.0
+    with:
+      aws: true
+      aws-use-oidc: true
+      aws-account-id: "034489662075"
+      aws-region: us-east-2
+      aws-role-duration-seconds: 7200
+      write-env-files: true
+      env-vars: |
+        {
+          "ADMIN_ROLE_ARN": "${{ vars.ADMIN_ROLE_ARN }}",
+          "PRIVATE_SUBNET_ID_A": "${{ vars.PRIVATE_SUBNET_ID_A }}",
+          "PRIVATE_SUBNET_ID_B": "${{ vars.PRIVATE_SUBNET_ID_B }}"
+        }
+      debug-resource-types: |
+        [
+          "longhornstacks.hops.ops.com.ai",
+          "volumesnapshotstacks.hops.ops.com.ai",
+          "eksclusters.aws.hops.ops.com.ai"
+        ]
+      delete-extra-resources: |
+        [
+          "volumesnapshotstacks.hops.ops.com.ai",
+          "eksclusters.aws.hops.ops.com.ai"
+        ]
+      timeout-minutes: 90
+      cleanup-timeout-minutes: 30
+      delete-extra-resources-timeout-minutes: 45
+
+  publish:
+    needs:
+      - validate
+      - test
+      - e2e
+    uses: hops-ops/workflows-crossplane/.github/workflows/publish.yaml@v3.2.0
+    secrets: inherit
+    with:
+      tag: pr-${{ github.event.pull_request.number }}-${{ github.sha }}

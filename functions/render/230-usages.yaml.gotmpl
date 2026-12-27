@@ -1,0 +1,51 @@
+# code: language=yaml
+#
+# Deletion ordering: uninstall Longhorn and node-prep before the NodePool
+# so storage pods are gone before Karpenter drains NVMe nodes.
+#
+
+{{- if and $state.nodePool.enabled $state.observed.nodePool.ready $state.observed.longhorn.ready }}
+---
+apiVersion: protection.crossplane.io/v1beta1
+kind: Usage
+metadata:
+  name: {{ $state.name }}-delete-longhorn-before-nodepool
+  annotations:
+    {{ setResourceNameAnnotation "usage-longhorn-before-nodepool" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  replayDeletion: true
+  of:
+    apiVersion: kubernetes.m.crossplane.io/v1alpha1
+    kind: Object
+    resourceRef:
+      name: {{ $state.name }}-nodepool
+  by:
+    apiVersion: helm.m.crossplane.io/v1beta1
+    kind: Release
+    resourceRef:
+      name: {{ $state.releaseName }}
+{{- end }}
+
+{{- if and $state.nodePrep.enabled $state.observed.nodePool.ready $state.observed.nodePrep.ready }}
+---
+apiVersion: protection.crossplane.io/v1beta1
+kind: Usage
+metadata:
+  name: {{ $state.name }}-delete-node-prep-before-nodepool
+  annotations:
+    {{ setResourceNameAnnotation "usage-node-prep-before-nodepool" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  replayDeletion: true
+  of:
+    apiVersion: kubernetes.m.crossplane.io/v1alpha1
+    kind: Object
+    resourceRef:
+      name: {{ $state.name }}-nodepool
+  by:
+    apiVersion: kubernetes.m.crossplane.io/v1alpha1
+    kind: Object
+    resourceRef:
+      name: {{ $state.name }}-node-prep
+{{- end }}

@@ -1,0 +1,87 @@
+# code: language=yaml
+#
+# Helm Release: Longhorn V2 SPDK data engine
+#
+# CSI snapshot CRDs are installed by volume-snapshot-stack. This chart does
+# not ship snapshot.storage.k8s.io CRDs. The default Longhorn StorageClass is
+# disabled so this stack can compose V2 and linked-clone classes.
+#
+# Chart: https://charts.longhorn.io
+#
+
+{{- $nodeSelector := $state.nodePool.nodeSelector }}
+{{- $tolerations := $state.nodePool.tolerations }}
+
+{{- $defaultSettings := dict
+  "v2DataEngine" true
+  "createDefaultDiskLabeledNodes" true
+  "defaultDataLocality" "best-effort"
+  "defaultReplicaCount" (printf "%d" $state.storage.replicaCount)
+  "storageMinimalAvailablePercentage" "10"
+}}
+
+{{- $chartDefaults := dict
+  "persistence" (dict
+    "createStorageClass" false
+    "defaultClass" false
+    "dataEngine" "v2"
+  )
+  "defaultSettings" $defaultSettings
+  "csi" (dict
+    "kubeletRootDir" "/var/lib/kubelet"
+  )
+}}
+
+{{- if $state.nodePool.enabled }}
+  {{- $_ := set $chartDefaults "nodeSelector" $nodeSelector }}
+  {{- $_ := set $chartDefaults "tolerations" $tolerations }}
+  {{- $_ := set $chartDefaults "longhornManager" (dict
+    "nodeSelector" $nodeSelector
+    "tolerations" $tolerations
+  ) }}
+  {{- $_ := set $chartDefaults "longhornDriver" (dict
+    "nodeSelector" $nodeSelector
+    "tolerations" $tolerations
+  ) }}
+  {{- $_ := set $chartDefaults "longhornUI" (dict
+    "nodeSelector" $nodeSelector
+    "tolerations" $tolerations
+  ) }}
+{{- end }}
+
+{{- $mergedValues := mergeOverwrite $chartDefaults ($state.values | default dict) }}
+
+---
+apiVersion: helm.m.crossplane.io/v1beta1
+kind: Release
+metadata:
+  name: {{ $state.releaseName }}
+  annotations:
+    {{ setResourceNameAnnotation "longhorn" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  managementPolicies: {{ $state.managementPolicies | toJson }}
+  forProvider:
+    chart:
+      name: longhorn
+      repository: https://charts.longhorn.io
+      {{- if $state.chartVersion }}
+      version: {{ $state.chartVersion | quote }}
+      {{- else }}
+      # renovate: datasource=helm depName=longhorn registryUrl=https://charts.longhorn.io
+      version: "1.13.1"
+      {{- end }}
+    namespace: {{ $state.namespace }}
+    wait: true
+    waitTimeout: 15m
+    {{- if gt (len $state.overrideAllValues) 0 }}
+    values:
+      {{- toYaml $state.overrideAllValues | nindent 6 }}
+    {{- else }}
+    values:
+      {{- toYaml $mergedValues | nindent 6 }}
+    {{- end }}
+  rollbackLimit: 3
+  providerConfigRef:
+    name: {{ $state.helmProviderConfigRef.name }}
+    kind: {{ $state.helmProviderConfigRef.kind }}

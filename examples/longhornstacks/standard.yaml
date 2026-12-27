@@ -1,0 +1,37 @@
+apiVersion: hops.ops.com.ai/v1alpha1
+kind: LonghornStack
+metadata:
+  name: longhorn
+  namespace: default
+spec:
+  clusterName: production-cluster
+  namespace: longhorn-system
+  labels:
+    team: platform
+  storage:
+    replicaCount: 3
+    storageClassName: longhorn-v2
+    linkedCloneStorageClassName: longhorn-v2-linked-clone
+    volumeSnapshotClassName: longhorn-snap
+    diskSelector: nvme
+  nodePool:
+    enabled: true
+    name: hops-storage
+    nodeClassName: hops-storage-nvme
+    capacityTypes:
+    - on-demand
+    instanceFamilies:
+    - i4i
+    - i3en
+    - c6id
+    - m6id
+    limits:
+      cpu: "64"
+      memory: 256Gi
+  nodeOverlay:
+    enabled: true
+    hugepages2Mi: 2Gi
+  nodePrep:
+    enabled: true
+    hugepages:
+      count: 1024
