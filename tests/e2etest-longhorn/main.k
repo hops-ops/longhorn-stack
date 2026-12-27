@@ -212,6 +212,8 @@ _items = [
                                 amiSelectorTerms = [
                                     {alias = "al2023@latest"}
                                 ]
+                                # Leave instanceStorePolicy unset so raw NVMe
+                                # devices remain available as V2 block disks.
                                 userData = _nvme_userdata
                             }
                         }
