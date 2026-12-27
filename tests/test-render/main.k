@@ -91,10 +91,16 @@ _items = [
                     spec.forProvider.manifest = {
                         kind = "NodePool"
                         metadata.name = "hops-storage"
-                        spec.template.spec.nodeClassRef = {
-                            group = "karpenter.k8s.aws"
-                            kind = "EC2NodeClass"
-                            name = "hops-storage-nvme"
+                        spec.template = {
+                            metadata.labels = {
+                                "hops.ops.com.ai/storage" = "nvme"
+                                "hops.ops.com.ai/longhorn" = "v2"
+                            }
+                            spec.nodeClassRef = {
+                                group = "karpenter.k8s.aws"
+                                kind = "EC2NodeClass"
+                                name = "hops-storage-nvme"
+                            }
                         }
                     }
                 }
