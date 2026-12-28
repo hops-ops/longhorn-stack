@@ -13,7 +13,7 @@ on NVMe-backed Karpenter nodes and composes the storage classes that
 | Namespace `longhorn-system` | Always | Longhorn and node-prep live here |
 | Karpenter `NodePool` | `nodePool.enabled` (default) | amd64 NVMe instance-store nodes on `hops-storage-nvme`, annotated `karpenter.sh/do-not-disrupt` so uninstall can finish |
 | Karpenter `NodeOverlay` | NodePool + `nodeOverlay.enabled` | Advertises `hugepages-2Mi: 2Gi` to Karpenter |
-| Node-prep DaemonSet | NodePool + `nodePrep.enabled` | Kernel modules, hugepages, V2 block-disk registration |
+| Node-prep DaemonSet | NodePool + `nodePrep.enabled` | Kernel modules, hugepages, V2 block-disk registration, and uninstall cleanup for stuck V2 pods |
 | Longhorn Helm release | Always | Chart `1.13.1` from `https://charts.longhorn.io` with `v2DataEngine: true` and `deletingConfirmationFlag: true` |
 | Setting `deleting-confirmation-flag` | Always | Allows Longhorn Helm uninstall and namespace cleanup |
 | StorageClass `longhorn-v2` | Always | `driver.longhorn.io`, `dataEngine: v2` |

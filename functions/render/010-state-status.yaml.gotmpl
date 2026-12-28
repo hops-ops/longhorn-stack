@@ -29,7 +29,7 @@
 
 {{- $checkReady := dict }}
 {{- $checkExists := dict }}
-{{- range $key := list "namespace" "nodepool" "nodeoverlay" "node-prep" "storageclass-v2" "storageclass-linked-clone" "volumesnapshotclass" "deleting-confirmation" }}
+{{- range $key := list "namespace" "nodepool" "nodeoverlay" "node-prep" "node-prep-sa" "node-prep-clusterrole" "node-prep-clusterrolebinding" "storageclass-v2" "storageclass-linked-clone" "volumesnapshotclass" "deleting-confirmation" }}
   {{- $entry := get $observed $key | default dict }}
   {{- $resource := $entry.resource | default dict }}
   {{- $status := $resource.status | default dict }}
@@ -62,6 +62,15 @@
   "nodePrep" (dict
     "ready" (get $checkReady "node-prep")
     "exists" (get $checkExists "node-prep")
+  )
+  "nodePrepSA" (dict
+    "exists" (get $checkExists "node-prep-sa")
+  )
+  "nodePrepClusterRole" (dict
+    "exists" (get $checkExists "node-prep-clusterrole")
+  )
+  "nodePrepClusterRoleBinding" (dict
+    "exists" (get $checkExists "node-prep-clusterrolebinding")
   )
   "storageClass" (dict "ready" (get $checkReady "storageclass-v2"))
   "linkedCloneStorageClass" (dict "ready" (get $checkReady "storageclass-linked-clone"))

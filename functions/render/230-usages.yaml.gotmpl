@@ -80,6 +80,75 @@ spec:
       name: {{ $state.releaseName }}
 {{- end }}
 
+{{- if and $state.nodePrep.enabled $state.observed.nodePrep.exists $state.observed.nodePrepSA.exists }}
+---
+apiVersion: protection.crossplane.io/v1beta1
+kind: Usage
+metadata:
+  name: {{ $state.name }}-delete-node-prep-before-sa
+  annotations:
+    {{ setResourceNameAnnotation "usage-node-prep-before-sa" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  replayDeletion: true
+  of:
+    apiVersion: kubernetes.m.crossplane.io/v1alpha1
+    kind: Object
+    resourceRef:
+      name: {{ $state.name }}-node-prep-sa
+  by:
+    apiVersion: kubernetes.m.crossplane.io/v1alpha1
+    kind: Object
+    resourceRef:
+      name: {{ $state.name }}-node-prep
+{{- end }}
+
+{{- if and $state.nodePrep.enabled $state.observed.nodePrep.exists $state.observed.nodePrepClusterRole.exists }}
+---
+apiVersion: protection.crossplane.io/v1beta1
+kind: Usage
+metadata:
+  name: {{ $state.name }}-delete-node-prep-before-clusterrole
+  annotations:
+    {{ setResourceNameAnnotation "usage-node-prep-before-clusterrole" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  replayDeletion: true
+  of:
+    apiVersion: kubernetes.m.crossplane.io/v1alpha1
+    kind: Object
+    resourceRef:
+      name: {{ $state.name }}-node-prep-clusterrole
+  by:
+    apiVersion: kubernetes.m.crossplane.io/v1alpha1
+    kind: Object
+    resourceRef:
+      name: {{ $state.name }}-node-prep
+{{- end }}
+
+{{- if and $state.nodePrep.enabled $state.observed.nodePrep.exists $state.observed.nodePrepClusterRoleBinding.exists }}
+---
+apiVersion: protection.crossplane.io/v1beta1
+kind: Usage
+metadata:
+  name: {{ $state.name }}-delete-node-prep-before-clusterrolebinding
+  annotations:
+    {{ setResourceNameAnnotation "usage-node-prep-before-clusterrolebinding" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  replayDeletion: true
+  of:
+    apiVersion: kubernetes.m.crossplane.io/v1alpha1
+    kind: Object
+    resourceRef:
+      name: {{ $state.name }}-node-prep-clusterrolebinding
+  by:
+    apiVersion: kubernetes.m.crossplane.io/v1alpha1
+    kind: Object
+    resourceRef:
+      name: {{ $state.name }}-node-prep
+{{- end }}
+
 {{- if and $state.nodePrep.enabled $state.observed.nodePool.exists $state.observed.nodePrep.exists }}
 ---
 apiVersion: protection.crossplane.io/v1beta1

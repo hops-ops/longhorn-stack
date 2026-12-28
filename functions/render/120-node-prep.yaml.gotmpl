@@ -7,6 +7,8 @@
 #   2. Load nvme_tcp, vfio_pci, uio_pci_generic
 #   3. Confirm iscsiadm is present
 #   4. Register instance-store NVMe devices as Longhorn V2 block disks
+#   5. During Helm uninstall, clear V2 instance-manager pods and finalizers
+#      that stay Terminating and keep the uninstall Job InProgress
 #
 
 {{- if $state.nodePrep.enabled }}
@@ -52,6 +54,15 @@ spec:
       - apiGroups: [""]
         resources: ["nodes"]
         verbs: ["get", "patch", "update"]
+      - apiGroups: [""]
+        resources: ["pods"]
+        verbs: ["get", "list", "delete"]
+      - apiGroups: ["batch"]
+        resources: ["jobs"]
+        verbs: ["get", "list"]
+      - apiGroups: ["longhorn.io"]
+        resources: ["instancemanagers", "nodes"]
+        verbs: ["get", "list", "patch", "update"]
   providerConfigRef:
     name: {{ $state.kubernetesProviderConfigRef.name }}
     kind: {{ $state.kubernetesProviderConfigRef.kind }}
@@ -208,19 +219,84 @@ spec:
             containers:
             - name: pause
               image: {{ $state.nodePrep.image | quote }}
+              env:
+              - name: NODE_NAME
+                valueFrom:
+                  fieldRef:
+                    fieldPath: spec.nodeName
+              - name: LONGHORN_NAMESPACE
+                value: {{ $state.namespace | quote }}
               command:
               - /bin/bash
               - -c
               - |
+                set -uo pipefail
                 trap 'exit 0' TERM
-                while true; do sleep 3600 & wait $!; done
+
+                uninstall_started=""
+
+                force_delete_stuck_pods() {
+                  local now pod ts age
+                  now=$(date +%s)
+                  kubectl -n "${LONGHORN_NAMESPACE}" get pods \
+                    --field-selector "spec.nodeName=${NODE_NAME}" \
+                    -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.metadata.deletionTimestamp}{"\n"}{end}' \
+                    2>/dev/null | while read -r pod ts; do
+                      [ -n "${pod}" ] || continue
+                      [ -n "${ts}" ] || continue
+                      case "${pod}" in
+                        instance-manager-*|longhorn-manager-*|longhorn-csi-plugin-*) ;;
+                        *) continue ;;
+                      esac
+                      age=$((now - $(date -d "${ts}" +%s)))
+                      if [ "${age}" -ge 90 ]; then
+                        echo "Force deleting ${pod} on ${NODE_NAME} after ${age}s Terminating"
+                        kubectl -n "${LONGHORN_NAMESPACE}" delete pod "${pod}" \
+                          --grace-period=0 --force --wait=false || true
+                      fi
+                    done
+                }
+
+                clear_longhorn_finalizers() {
+                  local kind name
+                  for kind in instancemanagers.longhorn.io nodes.longhorn.io; do
+                    kubectl -n "${LONGHORN_NAMESPACE}" get "${kind}" -o name 2>/dev/null \
+                      | while read -r name; do
+                          [ -n "${name}" ] || continue
+                          echo "Clearing finalizers on ${name}"
+                          kubectl -n "${LONGHORN_NAMESPACE}" patch "${name}" \
+                            --type=merge -p '{"metadata":{"finalizers":[]}}' || true
+                        done
+                  done
+                }
+
+                while true; do
+                  if kubectl -n "${LONGHORN_NAMESPACE}" get job longhorn-uninstall >/dev/null 2>&1; then
+                    if [ -z "${uninstall_started}" ]; then
+                      uninstall_started=$(date +%s)
+                      echo "Longhorn uninstall Job detected on ${NODE_NAME}"
+                      kubectl -n "${LONGHORN_NAMESPACE}" get job longhorn-uninstall -o wide || true
+                      kubectl -n "${LONGHORN_NAMESPACE}" get pods -o wide || true
+                    fi
+                    force_delete_stuck_pods
+                    if [ $(( $(date +%s) - uninstall_started )) -ge 480 ]; then
+                      clear_longhorn_finalizers
+                    fi
+                    sleep 15 &
+                    wait $! || true
+                  else
+                    uninstall_started=""
+                    sleep 3600 &
+                    wait $! || true
+                  fi
+                done
               resources:
                 requests:
                   cpu: 10m
-                  memory: 16Mi
-                limits:
-                  cpu: 50m
                   memory: 32Mi
+                limits:
+                  cpu: 100m
+                  memory: 128Mi
             volumes:
             - name: dev
               hostPath:

@@ -142,6 +142,33 @@ _items = [
                     metadata.name = "test-node-prep"
                     spec.forProvider.manifest.kind = "DaemonSet"
                 }
+                {
+                    apiVersion = "kubernetes.m.crossplane.io/v1alpha1"
+                    kind = "Object"
+                    metadata.name = "test-node-prep-clusterrole"
+                    spec.forProvider.manifest.rules = [
+                        {
+                            apiGroups = [""]
+                            resources = ["nodes"]
+                            verbs = ["get", "patch", "update"]
+                        }
+                        {
+                            apiGroups = [""]
+                            resources = ["pods"]
+                            verbs = ["get", "list", "delete"]
+                        }
+                        {
+                            apiGroups = ["batch"]
+                            resources = ["jobs"]
+                            verbs = ["get", "list"]
+                        }
+                        {
+                            apiGroups = ["longhorn.io"]
+                            resources = ["instancemanagers", "nodes"]
+                            verbs = ["get", "list", "patch", "update"]
+                        }
+                    ]
+                }
             ]
         }
     }
