@@ -20,6 +20,11 @@
   "storageMinimalAvailablePercentage" "10"
   "deletingConfirmationFlag" true
 }}
+{{- if $state.nodePool.enabled }}
+  {{- $taint := $state.nodePool.taint }}
+  {{- $_ := set $defaultSettings "taintToleration" (printf "%s=%s:%s" $taint.key $taint.value $taint.effect) }}
+  {{- $_ := set $defaultSettings "systemManagedComponentsNodeSelector" "hops.ops.com.ai/storage:nvme" }}
+{{- end }}
 
 {{- $chartDefaults := dict
   "persistence" (dict
@@ -56,9 +61,10 @@
 apiVersion: helm.m.crossplane.io/v1beta1
 kind: Release
 metadata:
-  name: {{ $state.releaseName }}
+  name: {{ $state.releaseResourceName }}
   annotations:
     {{ setResourceNameAnnotation "longhorn" }}
+    crossplane.io/external-name: {{ $state.releaseName }}
   labels: {{ $state.labels | toJson }}
 spec:
   managementPolicies: {{ $state.managementPolicies | toJson }}

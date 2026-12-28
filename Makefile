@@ -97,7 +97,8 @@ render\:%:
 	up composition render --xrd=$(DEFINITION) $(COMPOSITION) $$example
 
 validate\:%: generate-configuration
-	@example="examples/longhornstacks/$*.yaml"; \
+	@set -o pipefail; \
+	example="examples/longhornstacks/$*.yaml"; \
 	up composition render --xrd=$(DEFINITION) $(COMPOSITION) $$example \
 		--include-full-xr --quiet | \
 		crossplane resource validate $(XRD_DIR) --error-on-missing-schemas -

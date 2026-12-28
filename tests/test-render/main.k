@@ -26,7 +26,7 @@ _items = [
                 {
                     apiVersion = "helm.m.crossplane.io/v1beta1"
                     kind = "Release"
-                    metadata.name = "longhorn"
+                    metadata.name = "test"
                     spec.forProvider = {
                         chart = {
                             name = "longhorn"
@@ -44,6 +44,8 @@ _items = [
                             defaultSettings = {
                                 v2DataEngine = True
                                 deletingConfirmationFlag = True
+                                taintToleration = "hops.ops.com.ai/storage=nvme:NoSchedule"
+                                systemManagedComponentsNodeSelector = "hops.ops.com.ai/storage:nvme"
                             }
                         }
                     }
@@ -193,6 +195,8 @@ _items = [
                     spec.forProvider.values.defaultSettings = {
                         v2DataEngine = True
                         deletingConfirmationFlag = True
+                        taintToleration = "hops.ops.com.ai/storage=nvme:NoSchedule"
+                        systemManagedComponentsNodeSelector = "hops.ops.com.ai/storage:nvme"
                     }
                     spec.forProvider.waitTimeout = "35m"
                     spec.providerConfigRef.name = "production-cluster"
@@ -325,7 +329,7 @@ _items = [
                 {
                     apiVersion = "helm.m.crossplane.io/v1beta1"
                     kind = "Release"
-                    metadata.name = "longhorn"
+                    metadata.name = "merge"
                     spec.forProvider.values.defaultSettings = {
                         v2DataEngine = True
                         deletingConfirmationFlag = True

@@ -16,7 +16,10 @@
 {{- $releaseName := $spec.releaseName | default "longhorn" }}
 # renovate: datasource=helm depName=longhorn registryUrl=https://charts.longhorn.io
 {{- $chartVersion := $spec.chartVersion | default "1.13.1" }}
-{{- $managementPolicies := $spec.managementPolicies | default (list "*") }}
+{{- $managementPolicies := list "*" }}
+{{- if hasKey $spec "managementPolicies" }}
+  {{- $managementPolicies = $spec.managementPolicies }}
+{{- end }}
 
 {{- $kindKey := printf "hops.ops.com.ai/%s" (lower $xr.kind) }}
 {{- $defaultLabels := dict
@@ -91,6 +94,8 @@
   "hops.ops.com.ai/storage" "nvme"
   "hops.ops.com.ai/longhorn" "v2"
 ) ($nodePoolSpec.labels | default dict) }}
+{{- /* Keep the storage label aligned with the pod selector even if callers override labels. */}}
+{{- $_ := set $nodeLabels "hops.ops.com.ai/storage" "nvme" }}
 {{- $nodeSelector := dict }}
 {{- $tolerations := list }}
 {{- if $nodePoolEnabled }}
@@ -159,6 +164,7 @@
   "clusterName" $clusterName
   "namespace" $namespace
   "releaseName" $releaseName
+  "releaseResourceName" $name
   "chartVersion" $chartVersion
   "managementPolicies" $managementPolicies
   "labels" $labels

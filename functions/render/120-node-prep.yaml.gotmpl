@@ -185,7 +185,18 @@ spec:
                   echo "WARN: iscsiadm missing; install iscsi-initiator-utils on the node"
                 fi
 
-                mapfile -t DEVICES < <(lsblk -dno NAME,TYPE,MODEL 2>/dev/null \
+                discover_disks() {
+                  if command -v lsblk >/dev/null 2>&1; then
+                    lsblk -dno NAME,TYPE,MODEL
+                  else
+                    nsenter -t 1 -m lsblk -dno NAME,TYPE,MODEL
+                  fi
+                }
+                if ! DISK_LIST=$(discover_disks); then
+                  echo "ERROR: disk discovery failed on ${NODE_NAME}"
+                  exit 1
+                fi
+                mapfile -t DEVICES < <(printf '%s\n' "${DISK_LIST}" \
                   | awk '$2=="disk" && /Amazon EC2 NVMe Instance Storage/ {print "/dev/"$1}')
                 if [ "${#DEVICES[@]}" -eq 0 ]; then
                   echo "WARN: no instance-store NVMe device on ${NODE_NAME}"
@@ -268,21 +279,33 @@ spec:
                     done
                 }
 
+                uninstall_job_active() {
+                  local failed succeeded active
+                  failed=$(kubectl -n "${LONGHORN_NAMESPACE}" get job longhorn-uninstall -o jsonpath='{.status.failed}' 2>/dev/null || true)
+                  succeeded=$(kubectl -n "${LONGHORN_NAMESPACE}" get job longhorn-uninstall -o jsonpath='{.status.succeeded}' 2>/dev/null || true)
+                  active=$(kubectl -n "${LONGHORN_NAMESPACE}" get job longhorn-uninstall -o jsonpath='{.status.active}' 2>/dev/null || true)
+                  [ "${succeeded}" = "1" ] && return 1
+                  [ -n "${failed}" ] && [ "${failed}" != "0" ] && return 1
+                  [ -n "${active}" ] && [ "${active}" != "0" ]
+                }
+
                 clear_longhorn_finalizers() {
-                  local kind name
+                  local kind name ts
                   for kind in instancemanagers.longhorn.io nodes.longhorn.io; do
-                    kubectl -n "${LONGHORN_NAMESPACE}" get "${kind}" -o name 2>/dev/null \
-                      | while read -r name; do
-                          [ -n "${name}" ] || continue
-                          echo "Clearing finalizers on ${name}"
-                          kubectl -n "${LONGHORN_NAMESPACE}" patch "${name}" \
-                            --type=merge -p '{"metadata":{"finalizers":[]}}' || true
-                        done
+                    kubectl -n "${LONGHORN_NAMESPACE}" get "${kind}" \
+                      -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.metadata.deletionTimestamp}{"\n"}{end}' \
+                      2>/dev/null | while read -r name ts; do
+                        [ -n "${name}" ] || continue
+                        [ -n "${ts}" ] || continue
+                        echo "Clearing finalizers on ${kind}/${name}"
+                        kubectl -n "${LONGHORN_NAMESPACE}" patch "${kind}" "${name}" \
+                          --type=merge -p '{"metadata":{"finalizers":[]}}' || true
+                      done
                   done
                 }
 
                 while true; do
-                  if kubectl -n "${LONGHORN_NAMESPACE}" get job longhorn-uninstall >/dev/null 2>&1; then
+                  if uninstall_job_active; then
                     if [ -z "${uninstall_started}" ]; then
                       uninstall_started=$(date +%s)
                       echo "Longhorn uninstall Job detected on ${NODE_NAME}"
