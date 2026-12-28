@@ -27,6 +27,11 @@ spec:
           {{- toYaml $state.nodePool.disruption | nindent 10 }}
         template:
           metadata:
+            annotations:
+              # DaemonSet pods do not keep a node non-empty. Without this,
+              # Karpenter can consolidate storage nodes while the Longhorn
+              # uninstall Job is still running, and the Job cannot finish.
+              karpenter.sh/do-not-disrupt: "true"
             labels:
               {{- range $k, $v := $state.nodePool.labels }}
               {{ $k }}: {{ $v | quote }}

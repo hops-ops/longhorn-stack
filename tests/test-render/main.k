@@ -41,7 +41,10 @@ _items = [
                                 defaultClass = False
                                 dataEngine = "v2"
                             }
-                            defaultSettings.v2DataEngine = True
+                            defaultSettings = {
+                                v2DataEngine = True
+                                deletingConfirmationFlag = True
+                            }
                         }
                     }
                 }
@@ -105,9 +108,14 @@ _items = [
                         kind = "NodePool"
                         metadata.name = "hops-storage"
                         spec.template = {
-                            metadata.labels = {
-                                "hops.ops.com.ai/storage" = "nvme"
-                                "hops.ops.com.ai/longhorn" = "v2"
+                            metadata = {
+                                annotations = {
+                                    "karpenter.sh/do-not-disrupt" = "true"
+                                }
+                                labels = {
+                                    "hops.ops.com.ai/storage" = "nvme"
+                                    "hops.ops.com.ai/longhorn" = "v2"
+                                }
                             }
                             spec.nodeClassRef = {
                                 group = "karpenter.k8s.aws"
@@ -155,7 +163,11 @@ _items = [
                     apiVersion = "helm.m.crossplane.io/v1beta1"
                     kind = "Release"
                     metadata.name = "longhorn"
-                    spec.forProvider.values.defaultSettings.v2DataEngine = True
+                    spec.forProvider.values.defaultSettings = {
+                        v2DataEngine = True
+                        deletingConfirmationFlag = True
+                    }
+                    spec.forProvider.waitTimeout = "20m"
                     spec.providerConfigRef.name = "production-cluster"
                 }
                 {
@@ -289,6 +301,7 @@ _items = [
                     metadata.name = "longhorn"
                     spec.forProvider.values.defaultSettings = {
                         v2DataEngine = True
+                        deletingConfirmationFlag = True
                         logLevel = "Debug"
                     }
                 }

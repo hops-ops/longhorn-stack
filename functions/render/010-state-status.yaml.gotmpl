@@ -22,7 +22,9 @@
   {{- end }}
 {{- end }}
 {{- $helmRevision := $helmAt.revision | default 0 | int }}
-{{- $helmExists := gt $helmRevision 0 }}
+{{- /* Resource existence, not revision. A reconcile error can drop atProvider
+     while the Release is still installed, and Usage gates must stay up. */}}
+{{- $helmExists := hasKey $helmResource "kind" }}
 {{- $helmVersion := $helmAt.version | default $state.chartVersion }}
 
 {{- $checkReady := dict }}

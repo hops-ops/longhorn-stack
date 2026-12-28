@@ -18,6 +18,7 @@
   "defaultDataLocality" "best-effort"
   "defaultReplicaCount" (printf "%d" $state.storage.replicaCount)
   "storageMinimalAvailablePercentage" "10"
+  "deletingConfirmationFlag" true
 }}
 
 {{- $chartDefaults := dict
@@ -73,7 +74,9 @@ spec:
       {{- end }}
     namespace: {{ $state.namespace }}
     wait: true
-    waitTimeout: 15m
+    # Longhorn's uninstall Job deadline is 15m. Wait past that so the provider
+    # does not abort a still-running uninstall and restart the hook.
+    waitTimeout: 20m
     {{- if gt (len $state.overrideAllValues) 0 }}
     values:
       {{- toYaml $state.overrideAllValues | nindent 6 }}

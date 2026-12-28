@@ -67,7 +67,7 @@ _items = [
             }
             defaultConditions = ["Ready"]
             timeoutSeconds = 5400
-            cleanupTimeoutSeconds = 1800
+            cleanupTimeoutSeconds = 2700
             skipDelete = False
 
             initResources = [

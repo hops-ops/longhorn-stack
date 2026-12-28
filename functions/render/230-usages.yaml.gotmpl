@@ -2,8 +2,9 @@
 #
 # Deletion ordering:
 #   1. Keep deleting-confirmation-flag until the Helm release is gone
-#   2. Uninstall Longhorn and node-prep before the NodePool
-#   3. Delete the namespace only after Helm, node-prep, and the confirmation
+#   2. Uninstall Longhorn before node-prep, the NodePool, and the namespace
+#   3. Delete node-prep before the NodePool and the namespace
+#   4. Delete the namespace only after Helm, node-prep, and the confirmation
 #      Setting are gone, so Longhorn finalizers can clear first
 #
 # Gate on exists, not ready: resources become unready as soon as deletion
@@ -49,6 +50,29 @@ spec:
     kind: Object
     resourceRef:
       name: {{ $state.name }}-nodepool
+  by:
+    apiVersion: helm.m.crossplane.io/v1beta1
+    kind: Release
+    resourceRef:
+      name: {{ $state.releaseName }}
+{{- end }}
+
+{{- if and $state.nodePrep.enabled $state.observed.nodePrep.exists $state.observed.longhorn.exists }}
+---
+apiVersion: protection.crossplane.io/v1beta1
+kind: Usage
+metadata:
+  name: {{ $state.name }}-delete-longhorn-before-node-prep
+  annotations:
+    {{ setResourceNameAnnotation "usage-longhorn-before-node-prep" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  replayDeletion: true
+  of:
+    apiVersion: kubernetes.m.crossplane.io/v1alpha1
+    kind: Object
+    resourceRef:
+      name: {{ $state.name }}-node-prep
   by:
     apiVersion: helm.m.crossplane.io/v1beta1
     kind: Release
