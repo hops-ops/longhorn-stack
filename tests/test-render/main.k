@@ -81,19 +81,6 @@ _items = [
                 {
                     apiVersion = "kubernetes.m.crossplane.io/v1alpha1"
                     kind = "Object"
-                    metadata.name = "test-deleting-confirmation"
-                    spec.forProvider.manifest = {
-                        kind = "Setting"
-                        metadata = {
-                            name = "deleting-confirmation-flag"
-                            namespace = "longhorn-system"
-                        }
-                        value = "true"
-                    }
-                }
-                {
-                    apiVersion = "kubernetes.m.crossplane.io/v1alpha1"
-                    kind = "Object"
                     metadata.name = "test-volumesnapshotclass"
                     spec.forProvider.manifest = {
                         kind = "VolumeSnapshotClass"

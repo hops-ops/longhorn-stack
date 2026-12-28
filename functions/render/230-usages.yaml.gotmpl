@@ -1,38 +1,18 @@
 # code: language=yaml
 #
 # Deletion ordering:
-#   1. Keep deleting-confirmation-flag until the Helm release is gone
-#   2. Uninstall Longhorn before node-prep, the NodePool, and the namespace
-#   3. Delete node-prep before the NodePool and the namespace
-#   4. Delete the namespace only after Helm, node-prep, and the confirmation
-#      Setting are gone, so Longhorn finalizers can clear first
+#   1. Uninstall Longhorn before node-prep, the NodePool, and the namespace
+#   2. Delete node-prep before the NodePool and the namespace
+#   3. Delete the namespace only after Helm and node-prep are gone, so
+#      Longhorn finalizers can clear first
 #
 # Gate on exists, not ready: resources become unready as soon as deletion
 # starts, and dropping the Usage at that point would remove the ordering.
 #
-
-{{- if and $state.observed.deletingConfirmation.exists $state.observed.longhorn.exists }}
----
-apiVersion: protection.crossplane.io/v1beta1
-kind: Usage
-metadata:
-  name: {{ $state.name }}-delete-longhorn-before-confirmation
-  annotations:
-    {{ setResourceNameAnnotation "usage-longhorn-before-confirmation" }}
-  labels: {{ $state.labels | toJson }}
-spec:
-  replayDeletion: true
-  of:
-    apiVersion: kubernetes.m.crossplane.io/v1alpha1
-    kind: Object
-    resourceRef:
-      name: {{ $state.name }}-deleting-confirmation
-  by:
-    apiVersion: helm.m.crossplane.io/v1beta1
-    kind: Release
-    resourceRef:
-      name: {{ $state.releaseResourceName }}
-{{- end }}
+# deleting-confirmation-flag is set by the Helm chart. A separate Setting
+# Object cannot be deleted after uninstall removes the Longhorn CRDs, and
+# that stuck Object would keep the namespace from deleting.
+#
 
 {{- if and $state.nodePool.enabled $state.observed.nodePool.exists $state.observed.longhorn.exists }}
 ---
@@ -216,27 +196,4 @@ spec:
     kind: Object
     resourceRef:
       name: {{ $state.name }}-node-prep
-{{- end }}
-
-{{- if and $state.observed.namespace.exists $state.observed.deletingConfirmation.exists }}
----
-apiVersion: protection.crossplane.io/v1beta1
-kind: Usage
-metadata:
-  name: {{ $state.name }}-delete-confirmation-before-namespace
-  annotations:
-    {{ setResourceNameAnnotation "usage-confirmation-before-namespace" }}
-  labels: {{ $state.labels | toJson }}
-spec:
-  replayDeletion: true
-  of:
-    apiVersion: kubernetes.m.crossplane.io/v1alpha1
-    kind: Object
-    resourceRef:
-      name: {{ $state.name }}-namespace
-  by:
-    apiVersion: kubernetes.m.crossplane.io/v1alpha1
-    kind: Object
-    resourceRef:
-      name: {{ $state.name }}-deleting-confirmation
 {{- end }}
