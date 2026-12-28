@@ -194,7 +194,7 @@ _items = [
                         v2DataEngine = True
                         deletingConfirmationFlag = True
                     }
-                    spec.forProvider.waitTimeout = "20m"
+                    spec.forProvider.waitTimeout = "35m"
                     spec.providerConfigRef.name = "production-cluster"
                 }
                 {

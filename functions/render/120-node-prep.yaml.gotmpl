@@ -235,8 +235,17 @@ spec:
 
                 uninstall_started=""
 
+                # alpine/k8s ships BusyBox date, which rejects GNU `date -d`.
+                epoch_from_rfc3339() {
+                  local ts="${1%%.*}"
+                  ts="${ts%Z}Z"
+                  date -D '%Y-%m-%dT%H:%M:%SZ' -d "${ts}" +%s 2>/dev/null \
+                    || date -d "$1" +%s 2>/dev/null \
+                    || true
+                }
+
                 force_delete_stuck_pods() {
-                  local now pod ts age
+                  local now pod ts started age
                   now=$(date +%s)
                   kubectl -n "${LONGHORN_NAMESPACE}" get pods \
                     --field-selector "spec.nodeName=${NODE_NAME}" \
@@ -248,8 +257,10 @@ spec:
                         instance-manager-*|longhorn-manager-*|longhorn-csi-plugin-*) ;;
                         *) continue ;;
                       esac
-                      age=$((now - $(date -d "${ts}" +%s)))
-                      if [ "${age}" -ge 90 ]; then
+                      started=$(epoch_from_rfc3339 "${ts}")
+                      [ -n "${started}" ] || continue
+                      age=$((now - started))
+                      if [ "${age}" -ge 60 ]; then
                         echo "Force deleting ${pod} on ${NODE_NAME} after ${age}s Terminating"
                         kubectl -n "${LONGHORN_NAMESPACE}" delete pod "${pod}" \
                           --grace-period=0 --force --wait=false || true
@@ -279,16 +290,16 @@ spec:
                       kubectl -n "${LONGHORN_NAMESPACE}" get pods -o wide || true
                     fi
                     force_delete_stuck_pods
-                    if [ $(( $(date +%s) - uninstall_started )) -ge 480 ]; then
+                    if [ $(( $(date +%s) - uninstall_started )) -ge 180 ]; then
                       clear_longhorn_finalizers
                     fi
-                    sleep 15 &
-                    wait $! || true
                   else
                     uninstall_started=""
-                    sleep 3600 &
-                    wait $! || true
                   fi
+                  # Poll continuously. A long sleep here misses the uninstall
+                  # Job's 15 minute deadline.
+                  sleep 15 &
+                  wait $! || true
                 done
               resources:
                 requests:
