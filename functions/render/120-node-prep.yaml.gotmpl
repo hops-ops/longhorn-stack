@@ -1,0 +1,347 @@
+# code: language=yaml
+#
+# Node-prep DaemonSet for Longhorn V2 prerequisites on AL2023 NVMe nodes.
+#
+# Per node:
+#   1. Confirm / allocate 2Mi hugepages
+#   2. Load nvme_tcp, vfio_pci, uio_pci_generic
+#   3. Confirm iscsiadm is present
+#   4. Register instance-store NVMe devices as Longhorn V2 block disks
+#   5. During Helm uninstall, clear V2 instance-manager pods and finalizers
+#      that stay Terminating and keep the uninstall Job InProgress
+#
+
+{{- if $state.nodePrep.enabled }}
+---
+apiVersion: kubernetes.m.crossplane.io/v1alpha1
+kind: Object
+metadata:
+  name: {{ $state.name }}-node-prep-sa
+  annotations:
+    {{ setResourceNameAnnotation "node-prep-sa" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  managementPolicies: {{ $state.managementPolicies | toJson }}
+  forProvider:
+    manifest:
+      apiVersion: v1
+      kind: ServiceAccount
+      metadata:
+        name: {{ printf "%s-node-prep" $state.name }}
+        namespace: {{ $state.namespace }}
+        labels: {{ $state.labels | toJson }}
+  providerConfigRef:
+    name: {{ $state.kubernetesProviderConfigRef.name }}
+    kind: {{ $state.kubernetesProviderConfigRef.kind }}
+---
+apiVersion: kubernetes.m.crossplane.io/v1alpha1
+kind: Object
+metadata:
+  name: {{ $state.name }}-node-prep-clusterrole
+  annotations:
+    {{ setResourceNameAnnotation "node-prep-clusterrole" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  managementPolicies: {{ $state.managementPolicies | toJson }}
+  forProvider:
+    manifest:
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: ClusterRole
+      metadata:
+        name: {{ printf "%s-node-prep" $state.name }}
+        labels: {{ $state.labels | toJson }}
+      rules:
+      - apiGroups: [""]
+        resources: ["nodes"]
+        verbs: ["get", "patch", "update"]
+      - apiGroups: [""]
+        resources: ["pods"]
+        verbs: ["get", "list", "delete"]
+      - apiGroups: ["batch"]
+        resources: ["jobs"]
+        verbs: ["get", "list"]
+      - apiGroups: ["longhorn.io"]
+        resources: ["instancemanagers", "nodes"]
+        verbs: ["get", "list", "patch", "update"]
+  providerConfigRef:
+    name: {{ $state.kubernetesProviderConfigRef.name }}
+    kind: {{ $state.kubernetesProviderConfigRef.kind }}
+---
+apiVersion: kubernetes.m.crossplane.io/v1alpha1
+kind: Object
+metadata:
+  name: {{ $state.name }}-node-prep-clusterrolebinding
+  annotations:
+    {{ setResourceNameAnnotation "node-prep-clusterrolebinding" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  managementPolicies: {{ $state.managementPolicies | toJson }}
+  forProvider:
+    manifest:
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: ClusterRoleBinding
+      metadata:
+        name: {{ printf "%s-node-prep" $state.name }}
+        labels: {{ $state.labels | toJson }}
+      roleRef:
+        apiGroup: rbac.authorization.k8s.io
+        kind: ClusterRole
+        name: {{ printf "%s-node-prep" $state.name }}
+      subjects:
+      - kind: ServiceAccount
+        name: {{ printf "%s-node-prep" $state.name }}
+        namespace: {{ $state.namespace }}
+  providerConfigRef:
+    name: {{ $state.kubernetesProviderConfigRef.name }}
+    kind: {{ $state.kubernetesProviderConfigRef.kind }}
+---
+apiVersion: kubernetes.m.crossplane.io/v1alpha1
+kind: Object
+metadata:
+  name: {{ $state.name }}-node-prep
+  annotations:
+    {{ setResourceNameAnnotation "node-prep" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  managementPolicies: {{ $state.managementPolicies | toJson }}
+  forProvider:
+    manifest:
+      apiVersion: apps/v1
+      kind: DaemonSet
+      metadata:
+        name: {{ printf "%s-node-prep" $state.name }}
+        namespace: {{ $state.namespace }}
+        labels:
+          {{- range $k, $v := $state.labels }}
+          {{ $k }}: {{ $v | quote }}
+          {{- end }}
+          app: {{ printf "%s-node-prep" $state.name }}
+      spec:
+        selector:
+          matchLabels:
+            app: {{ printf "%s-node-prep" $state.name }}
+        template:
+          metadata:
+            labels:
+              app: {{ printf "%s-node-prep" $state.name }}
+          spec:
+            serviceAccountName: {{ printf "%s-node-prep" $state.name }}
+            hostPID: true
+            hostNetwork: true
+            nodeSelector:
+              {{- range $k, $v := $state.nodePool.nodeSelector }}
+              {{ $k }}: {{ $v | quote }}
+              {{- end }}
+            tolerations:
+            {{- range $state.nodePool.tolerations }}
+            - key: {{ .key }}
+              operator: {{ .operator }}
+              value: {{ .value | quote }}
+              effect: {{ .effect }}
+            {{- end }}
+            initContainers:
+            - name: prep
+              image: {{ $state.nodePrep.image | quote }}
+              securityContext:
+                privileged: true
+              env:
+              - name: NODE_NAME
+                valueFrom:
+                  fieldRef:
+                    fieldPath: spec.nodeName
+              - name: DISK_TAG
+                value: {{ $state.storage.diskSelector | quote }}
+              - name: HUGEPAGES
+                value: {{ $state.nodePrep.hugepages.count | quote }}
+              command:
+              - /bin/bash
+              - -c
+              - |
+                set -euo pipefail
+
+                echo "Setting hugepages to ${HUGEPAGES}"
+                if [ -w /sys/kernel/mm/hugepages/hugepages-2048kB/nr_hugepages ]; then
+                  echo "${HUGEPAGES}" > /sys/kernel/mm/hugepages/hugepages-2048kB/nr_hugepages
+                elif [ -w /proc/sys/vm/nr_hugepages ]; then
+                  echo "${HUGEPAGES}" > /proc/sys/vm/nr_hugepages
+                else
+                  echo "WARN: hugepage sysfs is not writable"
+                fi
+
+                for mod in nvme_tcp vfio_pci uio_pci_generic; do
+                  if lsmod 2>/dev/null | grep -q "^${mod}"; then
+                    echo "${mod} already loaded"
+                  else
+                    echo "Loading ${mod}"
+                    modprobe "${mod}" 2>/dev/null \
+                      || nsenter -t 1 -m modprobe "${mod}" 2>/dev/null \
+                      || echo "WARN: could not load ${mod}"
+                  fi
+                done
+
+                if command -v iscsiadm >/dev/null 2>&1 || nsenter -t 1 -m bash -lc 'command -v iscsiadm' >/dev/null 2>&1; then
+                  echo "iscsiadm present"
+                else
+                  echo "WARN: iscsiadm missing; install iscsi-initiator-utils on the node"
+                fi
+
+                discover_disks() {
+                  if command -v lsblk >/dev/null 2>&1; then
+                    lsblk -dno NAME,TYPE,MODEL
+                  else
+                    nsenter -t 1 -m lsblk -dno NAME,TYPE,MODEL
+                  fi
+                }
+                if ! DISK_LIST=$(discover_disks); then
+                  echo "ERROR: disk discovery failed on ${NODE_NAME}"
+                  exit 1
+                fi
+                mapfile -t DEVICES < <(printf '%s\n' "${DISK_LIST}" \
+                  | awk '$2=="disk" && /Amazon EC2 NVMe Instance Storage/ {print "/dev/"$1}')
+                if [ "${#DEVICES[@]}" -eq 0 ]; then
+                  echo "WARN: no instance-store NVMe device on ${NODE_NAME}"
+                else
+                  disks="["
+                  idx=0
+                  for device in "${DEVICES[@]}"; do
+                    if [ "${idx}" -gt 0 ]; then
+                      disks="${disks},"
+                    fi
+                    disks="${disks}{\"path\":\"${device}\",\"diskType\":\"block\",\"name\":\"nvme-${idx}\",\"tags\":[\"${DISK_TAG}\"],\"allowScheduling\":true,\"storageReserved\":0}"
+                    idx=$((idx+1))
+                  done
+                  disks="${disks}]"
+                  echo "Registering Longhorn V2 disks for ${NODE_NAME}: ${disks}"
+                  kubectl label node "${NODE_NAME}" \
+                    node.longhorn.io/create-default-disk=config --overwrite
+                  kubectl annotate node "${NODE_NAME}" \
+                    "node.longhorn.io/default-disks-config=${disks}" --overwrite
+                fi
+
+                echo "node-prep complete"
+              volumeMounts:
+              - name: dev
+                mountPath: /dev
+              - name: sys
+                mountPath: /sys
+              - name: host-modules
+                mountPath: /lib/modules
+                readOnly: true
+            containers:
+            - name: pause
+              image: {{ $state.nodePrep.image | quote }}
+              env:
+              - name: NODE_NAME
+                valueFrom:
+                  fieldRef:
+                    fieldPath: spec.nodeName
+              - name: LONGHORN_NAMESPACE
+                value: {{ $state.namespace | quote }}
+              command:
+              - /bin/bash
+              - -c
+              - |
+                set -uo pipefail
+                trap 'exit 0' TERM
+
+                uninstall_started=""
+
+                # alpine/k8s ships BusyBox date, which rejects GNU `date -d`.
+                epoch_from_rfc3339() {
+                  local ts="${1%%.*}"
+                  ts="${ts%Z}Z"
+                  date -D '%Y-%m-%dT%H:%M:%SZ' -d "${ts}" +%s 2>/dev/null \
+                    || date -d "$1" +%s 2>/dev/null \
+                    || true
+                }
+
+                force_delete_stuck_pods() {
+                  local now pod ts started age
+                  now=$(date +%s)
+                  kubectl -n "${LONGHORN_NAMESPACE}" get pods \
+                    --field-selector "spec.nodeName=${NODE_NAME}" \
+                    -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.metadata.deletionTimestamp}{"\n"}{end}' \
+                    2>/dev/null | while read -r pod ts; do
+                      [ -n "${pod}" ] || continue
+                      [ -n "${ts}" ] || continue
+                      case "${pod}" in
+                        instance-manager-*|longhorn-manager-*|longhorn-csi-plugin-*) ;;
+                        *) continue ;;
+                      esac
+                      started=$(epoch_from_rfc3339 "${ts}")
+                      [ -n "${started}" ] || continue
+                      age=$((now - started))
+                      if [ "${age}" -ge 60 ]; then
+                        echo "Force deleting ${pod} on ${NODE_NAME} after ${age}s Terminating"
+                        kubectl -n "${LONGHORN_NAMESPACE}" delete pod "${pod}" \
+                          --grace-period=0 --force --wait=false || true
+                      fi
+                    done
+                }
+
+                uninstall_job_active() {
+                  local failed succeeded active
+                  failed=$(kubectl -n "${LONGHORN_NAMESPACE}" get job longhorn-uninstall -o jsonpath='{.status.failed}' 2>/dev/null || true)
+                  succeeded=$(kubectl -n "${LONGHORN_NAMESPACE}" get job longhorn-uninstall -o jsonpath='{.status.succeeded}' 2>/dev/null || true)
+                  active=$(kubectl -n "${LONGHORN_NAMESPACE}" get job longhorn-uninstall -o jsonpath='{.status.active}' 2>/dev/null || true)
+                  [ "${succeeded}" = "1" ] && return 1
+                  [ -n "${failed}" ] && [ "${failed}" != "0" ] && return 1
+                  [ -n "${active}" ] && [ "${active}" != "0" ]
+                }
+
+                clear_longhorn_finalizers() {
+                  local kind name ts
+                  for kind in instancemanagers.longhorn.io nodes.longhorn.io; do
+                    kubectl -n "${LONGHORN_NAMESPACE}" get "${kind}" \
+                      -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.metadata.deletionTimestamp}{"\n"}{end}' \
+                      2>/dev/null | while read -r name ts; do
+                        [ -n "${name}" ] || continue
+                        [ -n "${ts}" ] || continue
+                        echo "Clearing finalizers on ${kind}/${name}"
+                        kubectl -n "${LONGHORN_NAMESPACE}" patch "${kind}" "${name}" \
+                          --type=merge -p '{"metadata":{"finalizers":[]}}' || true
+                      done
+                  done
+                }
+
+                while true; do
+                  if uninstall_job_active; then
+                    if [ -z "${uninstall_started}" ]; then
+                      uninstall_started=$(date +%s)
+                      echo "Longhorn uninstall Job detected on ${NODE_NAME}"
+                      kubectl -n "${LONGHORN_NAMESPACE}" get job longhorn-uninstall -o wide || true
+                      kubectl -n "${LONGHORN_NAMESPACE}" get pods -o wide || true
+                    fi
+                    force_delete_stuck_pods
+                    if [ $(( $(date +%s) - uninstall_started )) -ge 180 ]; then
+                      clear_longhorn_finalizers
+                    fi
+                  else
+                    uninstall_started=""
+                  fi
+                  # Poll continuously. A long sleep here misses the uninstall
+                  # Job's 15 minute deadline.
+                  sleep 15 &
+                  wait $! || true
+                done
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+                limits:
+                  cpu: 100m
+                  memory: 128Mi
+            volumes:
+            - name: dev
+              hostPath:
+                path: /dev
+            - name: sys
+              hostPath:
+                path: /sys
+            - name: host-modules
+              hostPath:
+                path: /lib/modules
+  providerConfigRef:
+    name: {{ $state.kubernetesProviderConfigRef.name }}
+    kind: {{ $state.kubernetesProviderConfigRef.kind }}
+{{- end }}

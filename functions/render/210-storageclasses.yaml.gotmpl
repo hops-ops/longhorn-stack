@@ -1,0 +1,73 @@
+# code: language=yaml
+#
+# Longhorn V2 StorageClasses.
+# The linked-clone class enables SPDK copy-on-write PVC clones for Postgres
+# branching. Both classes select NVMe V2 block disks via diskSelector.
+#
+
+{{- $replicaCount := printf "%d" $state.storage.replicaCount }}
+{{- $staleReplicaTimeout := printf "%d" $state.storage.staleReplicaTimeout }}
+
+---
+apiVersion: kubernetes.m.crossplane.io/v1alpha1
+kind: Object
+metadata:
+  name: {{ $state.name }}-storageclass-v2
+  annotations:
+    {{ setResourceNameAnnotation "storageclass-v2" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  managementPolicies: {{ $state.managementPolicies | toJson }}
+  forProvider:
+    manifest:
+      apiVersion: storage.k8s.io/v1
+      kind: StorageClass
+      metadata:
+        name: {{ $state.storage.storageClassName }}
+        labels: {{ $state.labels | toJson }}
+      provisioner: driver.longhorn.io
+      parameters:
+        dataEngine: "v2"
+        numberOfReplicas: {{ $replicaCount | quote }}
+        staleReplicaTimeout: {{ $staleReplicaTimeout | quote }}
+        fsType: {{ $state.storage.fsType | quote }}
+        diskSelector: {{ $state.storage.diskSelector | quote }}
+        dataLocality: "best-effort"
+      reclaimPolicy: {{ $state.storage.reclaimPolicy }}
+      volumeBindingMode: {{ $state.storage.volumeBindingMode }}
+      allowVolumeExpansion: {{ $state.storage.allowVolumeExpansion }}
+  providerConfigRef:
+    name: {{ $state.kubernetesProviderConfigRef.name }}
+    kind: {{ $state.kubernetesProviderConfigRef.kind }}
+---
+apiVersion: kubernetes.m.crossplane.io/v1alpha1
+kind: Object
+metadata:
+  name: {{ $state.name }}-storageclass-linked-clone
+  annotations:
+    {{ setResourceNameAnnotation "storageclass-linked-clone" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  managementPolicies: {{ $state.managementPolicies | toJson }}
+  forProvider:
+    manifest:
+      apiVersion: storage.k8s.io/v1
+      kind: StorageClass
+      metadata:
+        name: {{ $state.storage.linkedCloneStorageClassName }}
+        labels: {{ $state.labels | toJson }}
+      provisioner: driver.longhorn.io
+      parameters:
+        dataEngine: "v2"
+        cloneMode: "linked-clone"
+        numberOfReplicas: {{ $replicaCount | quote }}
+        staleReplicaTimeout: {{ $staleReplicaTimeout | quote }}
+        fsType: {{ $state.storage.fsType | quote }}
+        diskSelector: {{ $state.storage.diskSelector | quote }}
+        dataLocality: "best-effort"
+      reclaimPolicy: {{ $state.storage.reclaimPolicy }}
+      volumeBindingMode: {{ $state.storage.volumeBindingMode }}
+      allowVolumeExpansion: {{ $state.storage.allowVolumeExpansion }}
+  providerConfigRef:
+    name: {{ $state.kubernetesProviderConfigRef.name }}
+    kind: {{ $state.kubernetesProviderConfigRef.kind }}

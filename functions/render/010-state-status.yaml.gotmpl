@@ -1,0 +1,112 @@
+# code: language=yaml
+#
+# Compute status + observed slices from composed resources.
+#
+# Capture both:
+#   - ready  → status UX
+#   - exists → sticky Usage gates so deletion order survives unready resources
+#
+# Helm sticky signal: atProvider.revision > 0 (installed at least once).
+#
+
+{{- $observed := $.observed.resources | default dict }}
+
+{{- $helmObs := get $observed "longhorn" | default dict }}
+{{- $helmResource := $helmObs.resource | default dict }}
+{{- $helmStatus := $helmResource.status | default dict }}
+{{- $helmAt := $helmStatus.atProvider | default dict }}
+{{- $helmReady := false }}
+{{- range $cond := ($helmStatus.conditions | default list) }}
+  {{- if and (eq $cond.type "Ready") (eq $cond.status "True") }}
+    {{- $helmReady = true }}
+  {{- end }}
+{{- end }}
+{{- $helmRevision := $helmAt.revision | default 0 | int }}
+{{- /* Resource existence, not revision. A reconcile error can drop atProvider
+     while the Release is still installed, and Usage gates must stay up. */}}
+{{- $helmExists := hasKey $helmResource "kind" }}
+{{- $helmVersion := $helmAt.version | default $state.chartVersion }}
+
+{{- $checkReady := dict }}
+{{- $checkExists := dict }}
+{{- range $key := list "namespace" "nodepool" "nodeoverlay" "node-prep" "node-prep-sa" "node-prep-clusterrole" "node-prep-clusterrolebinding" "storageclass-v2" "storageclass-linked-clone" "volumesnapshotclass" }}
+  {{- $entry := get $observed $key | default dict }}
+  {{- $resource := $entry.resource | default dict }}
+  {{- $status := $resource.status | default dict }}
+  {{- $ready := false }}
+  {{- range ($status.conditions | default list) }}
+    {{- if and (eq .type "Ready") (eq .status "True") }}
+      {{- $ready = true }}
+    {{- end }}
+  {{- end }}
+  {{- $checkReady = set $checkReady $key $ready }}
+  {{- $checkExists = set $checkExists $key (hasKey $resource "kind") }}
+{{- end }}
+
+{{- $state = set $state "observed" (dict
+  "longhorn" (dict
+    "ready" $helmReady
+    "exists" $helmExists
+    "revision" $helmRevision
+    "version" $helmVersion
+  )
+  "namespace" (dict
+    "ready" (get $checkReady "namespace")
+    "exists" (get $checkExists "namespace")
+  )
+  "nodePool" (dict
+    "ready" (get $checkReady "nodepool")
+    "exists" (get $checkExists "nodepool")
+  )
+  "nodeOverlay" (dict "ready" (get $checkReady "nodeoverlay"))
+  "nodePrep" (dict
+    "ready" (get $checkReady "node-prep")
+    "exists" (get $checkExists "node-prep")
+  )
+  "nodePrepSA" (dict
+    "exists" (get $checkExists "node-prep-sa")
+  )
+  "nodePrepClusterRole" (dict
+    "exists" (get $checkExists "node-prep-clusterrole")
+  )
+  "nodePrepClusterRoleBinding" (dict
+    "exists" (get $checkExists "node-prep-clusterrolebinding")
+  )
+  "storageClass" (dict "ready" (get $checkReady "storageclass-v2"))
+  "linkedCloneStorageClass" (dict "ready" (get $checkReady "storageclass-linked-clone"))
+  "snapshotClass" (dict "ready" (get $checkReady "volumesnapshotclass"))
+) }}
+
+{{- $ready := and
+  $helmReady
+  $state.observed.storageClass.ready
+  $state.observed.linkedCloneStorageClass.ready
+  $state.observed.snapshotClass.ready
+  (or (not $state.nodePool.enabled) $state.observed.nodePool.ready)
+  (or (not $state.nodeOverlay.enabled) $state.observed.nodeOverlay.ready)
+  (or (not $state.nodePrep.enabled) $state.observed.nodePrep.ready)
+}}
+
+{{- $status := dict
+  "ready" $ready
+  "storageClassName" $state.storage.storageClassName
+  "linkedCloneStorageClassName" $state.storage.linkedCloneStorageClassName
+  "volumeSnapshotClassName" $state.storage.volumeSnapshotClassName
+  "namespace" $state.namespace
+  "releaseName" $state.releaseName
+  "chartVersion" $helmVersion
+  "diskSelector" $state.storage.diskSelector
+  "longhorn" (dict
+    "ready" $helmReady
+    "namespace" $state.namespace
+    "releaseName" $state.releaseName
+  )
+}}
+{{- if $state.nodePool.enabled }}
+  {{- $status = mergeOverwrite $status (dict
+    "nodePoolName" $state.nodePool.name
+    "nodeClassName" $state.nodePool.nodeClassName
+  ) }}
+{{- end }}
+
+{{- $state = set $state "status" $status }}

@@ -1,0 +1,30 @@
+# code: language=yaml
+#
+# VolumeSnapshotClass for Longhorn CSI snapshots.
+# Requires snapshot.storage.k8s.io CRDs from volume-snapshot-stack.
+#
+
+---
+apiVersion: kubernetes.m.crossplane.io/v1alpha1
+kind: Object
+metadata:
+  name: {{ $state.name }}-volumesnapshotclass
+  annotations:
+    {{ setResourceNameAnnotation "volumesnapshotclass" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  managementPolicies: {{ $state.managementPolicies | toJson }}
+  forProvider:
+    manifest:
+      apiVersion: snapshot.storage.k8s.io/v1
+      kind: VolumeSnapshotClass
+      metadata:
+        name: {{ $state.storage.volumeSnapshotClassName }}
+        labels: {{ $state.labels | toJson }}
+      driver: driver.longhorn.io
+      deletionPolicy: Delete
+      parameters:
+        type: snap
+  providerConfigRef:
+    name: {{ $state.kubernetesProviderConfigRef.name }}
+    kind: {{ $state.kubernetesProviderConfigRef.kind }}

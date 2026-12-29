@@ -1,0 +1,9 @@
+apiVersion: hops.ops.com.ai/v1alpha1
+kind: LonghornStack
+metadata:
+  name: longhorn
+  namespace: default
+spec:
+  clusterName: my-cluster
+  nodePool:
+    enabled: false

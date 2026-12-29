@@ -1,0 +1,199 @@
+# code: language=yaml
+#
+# Deletion ordering:
+#   1. Uninstall Longhorn before node-prep, the NodePool, and the namespace
+#   2. Delete node-prep before the NodePool and the namespace
+#   3. Delete the namespace only after Helm and node-prep are gone, so
+#      Longhorn finalizers can clear first
+#
+# Gate on exists, not ready: resources become unready as soon as deletion
+# starts, and dropping the Usage at that point would remove the ordering.
+#
+# deleting-confirmation-flag is set by the Helm chart. A separate Setting
+# Object cannot be deleted after uninstall removes the Longhorn CRDs, and
+# that stuck Object would keep the namespace from deleting.
+#
+
+{{- if and $state.nodePool.enabled $state.observed.nodePool.exists $state.observed.longhorn.exists }}
+---
+apiVersion: protection.crossplane.io/v1beta1
+kind: Usage
+metadata:
+  name: {{ $state.name }}-delete-longhorn-before-nodepool
+  annotations:
+    {{ setResourceNameAnnotation "usage-longhorn-before-nodepool" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  replayDeletion: true
+  of:
+    apiVersion: kubernetes.m.crossplane.io/v1alpha1
+    kind: Object
+    resourceRef:
+      name: {{ $state.name }}-nodepool
+  by:
+    apiVersion: helm.m.crossplane.io/v1beta1
+    kind: Release
+    resourceRef:
+      name: {{ $state.releaseResourceName }}
+{{- end }}
+
+{{- if and $state.nodePrep.enabled $state.observed.nodePrep.exists $state.observed.longhorn.exists }}
+---
+apiVersion: protection.crossplane.io/v1beta1
+kind: Usage
+metadata:
+  name: {{ $state.name }}-delete-longhorn-before-node-prep
+  annotations:
+    {{ setResourceNameAnnotation "usage-longhorn-before-node-prep" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  replayDeletion: true
+  of:
+    apiVersion: kubernetes.m.crossplane.io/v1alpha1
+    kind: Object
+    resourceRef:
+      name: {{ $state.name }}-node-prep
+  by:
+    apiVersion: helm.m.crossplane.io/v1beta1
+    kind: Release
+    resourceRef:
+      name: {{ $state.releaseResourceName }}
+{{- end }}
+
+{{- if and $state.nodePrep.enabled $state.observed.nodePrep.exists $state.observed.nodePrepSA.exists }}
+---
+apiVersion: protection.crossplane.io/v1beta1
+kind: Usage
+metadata:
+  name: {{ $state.name }}-delete-node-prep-before-sa
+  annotations:
+    {{ setResourceNameAnnotation "usage-node-prep-before-sa" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  replayDeletion: true
+  of:
+    apiVersion: kubernetes.m.crossplane.io/v1alpha1
+    kind: Object
+    resourceRef:
+      name: {{ $state.name }}-node-prep-sa
+  by:
+    apiVersion: kubernetes.m.crossplane.io/v1alpha1
+    kind: Object
+    resourceRef:
+      name: {{ $state.name }}-node-prep
+{{- end }}
+
+{{- if and $state.nodePrep.enabled $state.observed.nodePrep.exists $state.observed.nodePrepClusterRole.exists }}
+---
+apiVersion: protection.crossplane.io/v1beta1
+kind: Usage
+metadata:
+  name: {{ $state.name }}-delete-node-prep-before-clusterrole
+  annotations:
+    {{ setResourceNameAnnotation "usage-node-prep-before-clusterrole" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  replayDeletion: true
+  of:
+    apiVersion: kubernetes.m.crossplane.io/v1alpha1
+    kind: Object
+    resourceRef:
+      name: {{ $state.name }}-node-prep-clusterrole
+  by:
+    apiVersion: kubernetes.m.crossplane.io/v1alpha1
+    kind: Object
+    resourceRef:
+      name: {{ $state.name }}-node-prep
+{{- end }}
+
+{{- if and $state.nodePrep.enabled $state.observed.nodePrep.exists $state.observed.nodePrepClusterRoleBinding.exists }}
+---
+apiVersion: protection.crossplane.io/v1beta1
+kind: Usage
+metadata:
+  name: {{ $state.name }}-delete-node-prep-before-clusterrolebinding
+  annotations:
+    {{ setResourceNameAnnotation "usage-node-prep-before-clusterrolebinding" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  replayDeletion: true
+  of:
+    apiVersion: kubernetes.m.crossplane.io/v1alpha1
+    kind: Object
+    resourceRef:
+      name: {{ $state.name }}-node-prep-clusterrolebinding
+  by:
+    apiVersion: kubernetes.m.crossplane.io/v1alpha1
+    kind: Object
+    resourceRef:
+      name: {{ $state.name }}-node-prep
+{{- end }}
+
+{{- if and $state.nodePrep.enabled $state.observed.nodePool.exists $state.observed.nodePrep.exists }}
+---
+apiVersion: protection.crossplane.io/v1beta1
+kind: Usage
+metadata:
+  name: {{ $state.name }}-delete-node-prep-before-nodepool
+  annotations:
+    {{ setResourceNameAnnotation "usage-node-prep-before-nodepool" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  replayDeletion: true
+  of:
+    apiVersion: kubernetes.m.crossplane.io/v1alpha1
+    kind: Object
+    resourceRef:
+      name: {{ $state.name }}-nodepool
+  by:
+    apiVersion: kubernetes.m.crossplane.io/v1alpha1
+    kind: Object
+    resourceRef:
+      name: {{ $state.name }}-node-prep
+{{- end }}
+
+{{- if and $state.observed.namespace.exists $state.observed.longhorn.exists }}
+---
+apiVersion: protection.crossplane.io/v1beta1
+kind: Usage
+metadata:
+  name: {{ $state.name }}-delete-longhorn-before-namespace
+  annotations:
+    {{ setResourceNameAnnotation "usage-longhorn-before-namespace" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  replayDeletion: true
+  of:
+    apiVersion: kubernetes.m.crossplane.io/v1alpha1
+    kind: Object
+    resourceRef:
+      name: {{ $state.name }}-namespace
+  by:
+    apiVersion: helm.m.crossplane.io/v1beta1
+    kind: Release
+    resourceRef:
+      name: {{ $state.releaseResourceName }}
+{{- end }}
+
+{{- if and $state.nodePrep.enabled $state.observed.namespace.exists $state.observed.nodePrep.exists }}
+---
+apiVersion: protection.crossplane.io/v1beta1
+kind: Usage
+metadata:
+  name: {{ $state.name }}-delete-node-prep-before-namespace
+  annotations:
+    {{ setResourceNameAnnotation "usage-node-prep-before-namespace" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  replayDeletion: true
+  of:
+    apiVersion: kubernetes.m.crossplane.io/v1alpha1
+    kind: Object
+    resourceRef:
+      name: {{ $state.name }}-namespace
+  by:
+    apiVersion: kubernetes.m.crossplane.io/v1alpha1
+    kind: Object
+    resourceRef:
+      name: {{ $state.name }}-node-prep
+{{- end }}

@@ -1,0 +1,57 @@
+# code: language=yaml
+#
+# Karpenter NodePool for Longhorn V2 NVMe storage nodes.
+# Pins amd64 instance-store families and the hops-storage-nvme EC2NodeClass.
+#
+
+{{- if $state.nodePool.enabled }}
+---
+apiVersion: kubernetes.m.crossplane.io/v1alpha1
+kind: Object
+metadata:
+  name: {{ $state.name }}-nodepool
+  annotations:
+    {{ setResourceNameAnnotation "nodepool" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  managementPolicies: {{ $state.managementPolicies | toJson }}
+  forProvider:
+    manifest:
+      apiVersion: karpenter.sh/v1
+      kind: NodePool
+      metadata:
+        name: {{ $state.nodePool.name }}
+        labels: {{ $state.labels | toJson }}
+      spec:
+        disruption:
+          {{- toYaml $state.nodePool.disruption | nindent 10 }}
+        template:
+          metadata:
+            annotations:
+              # DaemonSet pods do not keep a node non-empty. Without this,
+              # Karpenter can consolidate storage nodes while the Longhorn
+              # uninstall Job is still running, and the Job cannot finish.
+              karpenter.sh/do-not-disrupt: "true"
+            labels:
+              {{- range $k, $v := $state.nodePool.labels }}
+              {{ $k }}: {{ $v | quote }}
+              {{- end }}
+          spec:
+            nodeClassRef:
+              group: {{ $state.nodePool.nodeClassGroup }}
+              kind: {{ $state.nodePool.nodeClassKind }}
+              name: {{ $state.nodePool.nodeClassName }}
+            taints:
+            - key: {{ $state.nodePool.taint.key }}
+              value: {{ $state.nodePool.taint.value | quote }}
+              effect: {{ $state.nodePool.taint.effect }}
+            requirements:
+              {{- toYaml $state.nodePool.requirements | nindent 14 }}
+        {{- if $state.nodePool.limits }}
+        limits:
+          {{- toYaml $state.nodePool.limits | nindent 10 }}
+        {{- end }}
+  providerConfigRef:
+    name: {{ $state.kubernetesProviderConfigRef.name }}
+    kind: {{ $state.kubernetesProviderConfigRef.kind }}
+{{- end }}

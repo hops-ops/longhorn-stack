@@ -1,0 +1,181 @@
+# code: language=yaml
+#
+# Initialize $state with spec defaults
+#
+
+{{- $xr := getCompositeResource . }}
+{{- $spec := $xr.spec | default dict }}
+{{- $metadata := $xr.metadata | default dict }}
+
+# ==============================================================================
+# Core defaults
+# ==============================================================================
+{{- $name := $metadata.name | default "longhorn" }}
+{{- $clusterName := $spec.clusterName | default $name }}
+{{- $namespace := $spec.namespace | default "longhorn-system" }}
+{{- $releaseName := $spec.releaseName | default "longhorn" }}
+# renovate: datasource=helm depName=longhorn registryUrl=https://charts.longhorn.io
+{{- $chartVersion := $spec.chartVersion | default "1.13.1" }}
+{{- $managementPolicies := list "*" }}
+{{- if hasKey $spec "managementPolicies" }}
+  {{- $managementPolicies = $spec.managementPolicies }}
+{{- end }}
+
+{{- $kindKey := printf "hops.ops.com.ai/%s" (lower $xr.kind) }}
+{{- $defaultLabels := dict
+  "hops.ops.com.ai/managed" "true"
+  $kindKey $name
+}}
+{{- $labels := mergeOverwrite (dict) $defaultLabels ($spec.labels | default dict) }}
+
+# ==============================================================================
+# Provider config refs
+# ==============================================================================
+{{- $helmProviderConfigRef := $spec.helmProviderConfigRef | default dict }}
+{{- $helmProviderConfigRef = dict
+  "name" ($helmProviderConfigRef.name | default $clusterName)
+  "kind" ($helmProviderConfigRef.kind | default "ProviderConfig")
+}}
+
+{{- $k8sProviderConfigRef := $spec.kubernetesProviderConfigRef | default dict }}
+{{- $k8sProviderConfigRef = dict
+  "name" ($k8sProviderConfigRef.name | default $clusterName)
+  "kind" ($k8sProviderConfigRef.kind | default "ProviderConfig")
+}}
+
+# ==============================================================================
+# Storage classes
+# ==============================================================================
+{{- $storageSpec := $spec.storage | default dict }}
+{{- $allowVolumeExpansion := true }}
+{{- if hasKey $storageSpec "allowVolumeExpansion" }}
+  {{- $allowVolumeExpansion = $storageSpec.allowVolumeExpansion }}
+{{- end }}
+{{- $storage := dict
+  "replicaCount" ($storageSpec.replicaCount | default 3)
+  "storageClassName" ($storageSpec.storageClassName | default "longhorn-v2")
+  "linkedCloneStorageClassName" ($storageSpec.linkedCloneStorageClassName | default "longhorn-v2-linked-clone")
+  "volumeSnapshotClassName" ($storageSpec.volumeSnapshotClassName | default "longhorn-snap")
+  "diskSelector" ($storageSpec.diskSelector | default "nvme")
+  "fsType" ($storageSpec.fsType | default "ext4")
+  "reclaimPolicy" ($storageSpec.reclaimPolicy | default "Delete")
+  "volumeBindingMode" ($storageSpec.volumeBindingMode | default "WaitForFirstConsumer")
+  "allowVolumeExpansion" $allowVolumeExpansion
+  "staleReplicaTimeout" ($storageSpec.staleReplicaTimeout | default 30)
+}}
+
+# ==============================================================================
+# Karpenter NodePool — amd64 NVMe instance-store families only
+# ==============================================================================
+{{- $nodePoolSpec := $spec.nodePool | default dict }}
+{{- $nodePoolEnabled := true }}
+{{- if hasKey $nodePoolSpec "enabled" }}
+  {{- $nodePoolEnabled = $nodePoolSpec.enabled }}
+{{- end }}
+{{- $capacityTypes := $nodePoolSpec.capacityTypes | default (list "on-demand") }}
+{{- $instanceFamilies := $nodePoolSpec.instanceFamilies | default (list "i4i" "i3en" "c6id" "m6id") }}
+{{- $minCPU := $nodePoolSpec.minCPU | default 4 }}
+{{- $architecture := $nodePoolSpec.architecture | default "amd64" }}
+{{- $defaultRequirements := list
+  (dict "key" "kubernetes.io/arch" "operator" "In" "values" (list $architecture))
+  (dict "key" "kubernetes.io/os" "operator" "In" "values" (list "linux"))
+  (dict "key" "karpenter.sh/capacity-type" "operator" "In" "values" $capacityTypes)
+  (dict "key" "karpenter.k8s.aws/instance-family" "operator" "In" "values" $instanceFamilies)
+  (dict "key" "karpenter.k8s.aws/instance-cpu" "operator" "Gte" "values" (list (printf "%d" $minCPU)))
+}}
+{{- $requirements := $nodePoolSpec.requirements | default $defaultRequirements }}
+{{- $taintSpec := $nodePoolSpec.taint | default dict }}
+{{- $taint := dict
+  "key" ($taintSpec.key | default "hops.ops.com.ai/storage")
+  "value" ($taintSpec.value | default "nvme")
+  "effect" ($taintSpec.effect | default "NoSchedule")
+}}
+{{- $nodeLabels := mergeOverwrite (dict
+  "hops.ops.com.ai/storage" "nvme"
+  "hops.ops.com.ai/longhorn" "v2"
+) ($nodePoolSpec.labels | default dict) }}
+{{- /* Keep the storage label aligned with the pod selector even if callers override labels. */}}
+{{- $_ := set $nodeLabels "hops.ops.com.ai/storage" "nvme" }}
+{{- $nodeSelector := dict }}
+{{- $tolerations := list }}
+{{- if $nodePoolEnabled }}
+  {{- $nodeSelector = dict "hops.ops.com.ai/storage" "nvme" }}
+  {{- $tolerations = list (dict
+    "key" $taint.key
+    "operator" "Equal"
+    "value" $taint.value
+    "effect" $taint.effect
+  ) }}
+{{- end }}
+{{- $nodePool := dict
+  "enabled" $nodePoolEnabled
+  "name" ($nodePoolSpec.name | default "hops-storage")
+  "nodeClassName" ($nodePoolSpec.nodeClassName | default "hops-storage-nvme")
+  "nodeClassGroup" ($nodePoolSpec.nodeClassGroup | default "karpenter.k8s.aws")
+  "nodeClassKind" ($nodePoolSpec.nodeClassKind | default "EC2NodeClass")
+  "architecture" $architecture
+  "capacityTypes" $capacityTypes
+  "instanceFamilies" $instanceFamilies
+  "minCPU" $minCPU
+  "requirements" $requirements
+  "limits" ($nodePoolSpec.limits | default (dict "cpu" "64" "memory" "256Gi"))
+  "disruption" ($nodePoolSpec.disruption | default (dict "consolidationPolicy" "WhenEmpty" "consolidateAfter" "5m"))
+  "taint" $taint
+  "labels" $nodeLabels
+  "nodeSelector" $nodeSelector
+  "tolerations" $tolerations
+}}
+
+# ==============================================================================
+# NodeOverlay — advertise hugepages-2Mi to Karpenter
+# ==============================================================================
+{{- $overlaySpec := $spec.nodeOverlay | default dict }}
+{{- $overlayEnabled := true }}
+{{- if hasKey $overlaySpec "enabled" }}
+  {{- $overlayEnabled = $overlaySpec.enabled }}
+{{- end }}
+{{- $nodeOverlay := dict
+  "enabled" (and $nodePoolEnabled $overlayEnabled)
+  "hugepages2Mi" ($overlaySpec.hugepages2Mi | default "2Gi")
+}}
+
+# ==============================================================================
+# Node prep
+# ==============================================================================
+{{- $nodePrepSpec := $spec.nodePrep | default dict }}
+{{- $nodePrepEnabled := true }}
+{{- if hasKey $nodePrepSpec "enabled" }}
+  {{- $nodePrepEnabled = $nodePrepSpec.enabled }}
+{{- end }}
+{{- $hugepages := $nodePrepSpec.hugepages | default dict }}
+{{- $nodePrep := dict
+  "enabled" (and $nodePoolEnabled $nodePrepEnabled)
+  "hugepages" (dict
+    "count" ($hugepages.count | default 1024)
+  )
+  "image" ($nodePrepSpec.image | default "alpine/k8s:1.32.2")
+}}
+
+# ==============================================================================
+# Initialize $state
+# ==============================================================================
+{{- $state := dict
+  "name" $name
+  "clusterName" $clusterName
+  "namespace" $namespace
+  "releaseName" $releaseName
+  "releaseResourceName" $name
+  "chartVersion" $chartVersion
+  "managementPolicies" $managementPolicies
+  "labels" $labels
+  "helmProviderConfigRef" $helmProviderConfigRef
+  "kubernetesProviderConfigRef" $k8sProviderConfigRef
+  "values" ($spec.values | default dict)
+  "overrideAllValues" ($spec.overrideAllValues | default dict)
+  "storage" $storage
+  "nodePool" $nodePool
+  "nodeOverlay" $nodeOverlay
+  "nodePrep" $nodePrep
+  "observed" (dict)
+  "status" (dict)
+}}
